@@ -1,0 +1,20 @@
+{
+  "name": "bellman-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test": "elm-test"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.9.0"
+  },
+  "devDependencies": {
+    "elm": "^0.19.1-6",
+    "elm-test": "^0.19.1-revision12",
+    "vite": "^5.4.11",
+    "vite-plugin-elm": "^3.0.1"
+  }
+}

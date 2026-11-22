@@ -1,0 +1,23 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Bellman",
+  "version": "0.1.0",
+  "identifier": "fr.bellman.forest",
+  "build": {
+    "frontendDist": "../frontend/dist",
+    "devUrl": "http://localhost:1421",
+    "beforeDevCommand": { "script": "npm run dev", "cwd": "../frontend" },
+    "beforeBuildCommand": { "script": "npm run build", "cwd": "../frontend" }
+  },
+  "app": {
+    "windows": [
+      { "title": "Bellman — espace des placements", "width": 1280, "height": 860, "resizable": true }
+    ],
+    "security": { "csp": null }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["deb", "appimage"],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"]
+  }
+}

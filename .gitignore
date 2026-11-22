@@ -1,2 +1,6 @@
 target/
 mutants.out*/
+src-tauri/gen/
+frontend/node_modules/
+frontend/dist/
+frontend/elm-stuff/
