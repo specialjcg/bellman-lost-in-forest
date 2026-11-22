@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+clarabel.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

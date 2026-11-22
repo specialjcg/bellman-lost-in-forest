@@ -2,4 +2,5 @@
 
 pub mod escape;
 pub mod geometry;
+pub mod lower_bound;
 pub mod path;
