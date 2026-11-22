@@ -7,4 +7,8 @@ exclude_re = [
     "replace < with <= in Searcher<'_>::record_leaf",
     # Margin exactly equal to -BOUNDARY_TOLERANCE has measure zero.
     "replace < with <= in Searcher<'_>::most_trapped",
+    # Step exactly equal to FINAL_STEP, or a start exactly on the boundary: measure zero.
+    "replace < with <= in tighten",
+    # Distance exactly equal to DISTINCT_DISTANCE: measure zero.
+    "replace < with <= in are_same",
 ]

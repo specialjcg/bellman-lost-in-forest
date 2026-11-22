@@ -125,6 +125,70 @@ mod tests {
         escape_margin(path.vertices().iter().copied(), forest, placement)
     }
 
+    fn placement_at(x: f64, y: f64, rotation: f64) -> Placement {
+        Placement {
+            start: Point::new(x, y),
+            rotation,
+        }
+    }
+
+    #[test]
+    fn placements_within_tolerance_are_the_same() {
+        let reference = placement_at(0.1, 0.5, 1.0);
+
+        let close = placement_at(0.1 + 1e-4, 0.5, 1.0 + 1e-4);
+
+        assert!(are_same(reference, close));
+    }
+
+    #[test]
+    fn rotations_wrapping_around_a_full_turn_are_the_same() {
+        let reference = placement_at(0.1, 0.5, 1e-4);
+
+        let wrapped = placement_at(0.1, 0.5, std::f64::consts::TAU - 1e-4);
+
+        assert!(are_same(reference, wrapped));
+    }
+
+    #[test]
+    fn shifted_start_is_a_different_placement() {
+        let reference = placement_at(0.1, 0.5, 1.0);
+
+        let shifted = placement_at(0.1, 0.5 + 0.01, 1.0);
+
+        assert!(!are_same(reference, shifted));
+    }
+
+    #[test]
+    fn turned_placement_is_a_different_placement() {
+        let reference = placement_at(0.1, 0.5, 1.0);
+
+        let turned = placement_at(0.1, 0.5, 1.01);
+
+        assert!(!are_same(reference, turned));
+    }
+
+    #[test]
+    fn pattern_moves_step_each_coordinate_both_ways() {
+        let center = placement_at(1.0, 2.0, 3.0);
+
+        let moves: Vec<(f64, f64, f64)> = pattern_moves(center, 0.5)
+            .map(|moved| (moved.start.x, moved.start.y, moved.rotation))
+            .collect();
+
+        assert_eq!(
+            moves,
+            vec![
+                (1.5, 2.0, 3.0),
+                (0.5, 2.0, 3.0),
+                (1.0, 2.5, 3.0),
+                (1.0, 1.5, 3.0),
+                (1.0, 2.0, 3.5),
+                (1.0, 2.0, 2.5),
+            ]
+        );
+    }
+
     #[test]
     fn tightening_never_loosens_and_stays_inside() {
         let forest = Triangle::gibbs_80_80_20();
