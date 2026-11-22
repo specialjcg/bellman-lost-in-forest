@@ -3,6 +3,7 @@
 use anyhow::{Context, Result, bail};
 use bellman_core::escape::{escapes, placement_grid};
 use bellman_core::geometry::{Point, Triangle};
+use bellman_core::lower_bound::search::{SearchLimits, search_lower_bound};
 use bellman_core::path::Polyline;
 use clap::{Parser, Subcommand};
 use rayon::prelude::*;
@@ -27,6 +28,21 @@ enum Command {
         /// Number of evenly spaced rotations.
         #[arg(long, default_value_t = 720)]
         angles: u32,
+    },
+    /// Certified lower bound by branch and bound over a placement grid.
+    LowerBound {
+        /// Barycentric subdivision of the forest for start positions.
+        #[arg(long, default_value_t = 6)]
+        positions: u32,
+        /// Number of evenly spaced rotations.
+        #[arg(long, default_value_t = 36)]
+        angles: u32,
+        /// Known escape length used for pruning (Gibbs' conjecture by default).
+        #[arg(long, default_value_t = 2.0)]
+        upper_bound: f64,
+        /// Maximum number of explored nodes.
+        #[arg(long, default_value_t = 100_000)]
+        node_budget: usize,
     },
 }
 
@@ -71,6 +87,31 @@ fn check(waypoints: Option<&str>, positions: u32, angles: u32) -> Result<()> {
     Ok(())
 }
 
+fn lower_bound(positions: u32, angles: u32, limits: SearchLimits) -> Result<()> {
+    let forest = Triangle::gibbs_80_80_20();
+    let placements = placement_grid(&forest, positions, angles);
+    let report = search_lower_bound(&forest, &placements, limits)?;
+    println!("placements:      {}", placements.len());
+    println!("explored nodes:  {}", report.explored_nodes);
+    println!("exhaustive:      {}", report.is_exhaustive);
+    println!("certified bound: {:.9}", report.certified_bound);
+    if report.best_length.is_finite() {
+        let waypoints: Vec<String> = report
+            .best_waypoints
+            .iter()
+            .map(|waypoint| format!("{:.6},{:.6}", waypoint.x, waypoint.y))
+            .collect();
+        println!(
+            "best discrete:   {:.9}  waypoints {}",
+            report.best_length,
+            waypoints.join(";")
+        );
+    } else {
+        println!("best discrete:   none below the upper bound");
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     match Cli::parse().command {
         Command::Check {
@@ -78,5 +119,18 @@ fn main() -> Result<()> {
             positions,
             angles,
         } => check(waypoints.as_deref(), positions, angles),
+        Command::LowerBound {
+            positions,
+            angles,
+            upper_bound,
+            node_budget,
+        } => lower_bound(
+            positions,
+            angles,
+            SearchLimits {
+                upper_bound,
+                node_budget,
+            },
+        ),
     }
 }
