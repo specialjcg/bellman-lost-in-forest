@@ -28,9 +28,9 @@ pub struct TightPlacement {
 
 /// Pattern search lowering the escape margin from `seed`, start kept strictly inside.
 #[must_use]
-pub fn tighten(path: &Polyline, forest: &Triangle, seed: Placement) -> TightPlacement {
+pub fn tighten(path_vertices: &[Point], forest: &Triangle, seed: Placement) -> TightPlacement {
     let margin_at =
-        |placement: Placement| escape_margin(path.vertices().iter().copied(), forest, placement);
+        |placement: Placement| escape_margin(path_vertices.iter().copied(), forest, placement);
     let mut best = TightPlacement {
         placement: seed,
         margin: margin_at(seed),
@@ -97,7 +97,7 @@ pub fn tight_placements(
     let refined: Vec<TightPlacement> = ranked
         .par_iter()
         .take(count.saturating_mul(SEEDS_PER_RESULT))
-        .map(|(seed, _)| tighten(path, forest, *seed))
+        .map(|(seed, _)| tighten(path.vertices(), forest, *seed))
         .collect();
     let mut distinct: Vec<TightPlacement> = Vec::with_capacity(count);
     let mut sorted = refined;
@@ -134,7 +134,7 @@ mod tests {
             rotation: 0.7,
         };
 
-        let tight = tighten(&path, &forest, seed);
+        let tight = tighten(path.vertices(), &forest, seed);
 
         assert!(tight.margin <= margin_of(&path, &forest, seed));
         assert!(forest.outside_excess(tight.placement.start) < 0.0);

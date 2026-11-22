@@ -5,6 +5,7 @@ use bellman_core::escape::{escapes, placement_grid};
 use bellman_core::geometry::{Point, Triangle};
 use bellman_core::lower_bound::search::{SearchLimits, search_lower_bound};
 use bellman_core::path::Polyline;
+use bellman_core::tight::tight_placements;
 use clap::{Parser, Subcommand};
 use rayon::prelude::*;
 
@@ -43,7 +44,44 @@ enum Command {
         /// Maximum number of explored nodes.
         #[arg(long, default_value_t = 100_000)]
         node_budget: usize,
+        /// Refine trapping placements off the grid at every node.
+        #[arg(long)]
+        deepen: bool,
+        /// Tight placements of Gibbs' path added to the grid.
+        #[arg(long, default_value_t = 0)]
+        tight: usize,
     },
+    /// List the placements where Gibbs' path barely escapes.
+    Tight {
+        /// Number of distinct placements to report.
+        #[arg(long, default_value_t = 20)]
+        count: usize,
+    },
+}
+
+/// Seeds for the tight-placement search.
+const TIGHT_SEED_POSITIONS: u32 = 24;
+const TIGHT_SEED_ANGLES: u32 = 360;
+
+fn gibbs_tight_placements(
+    forest: &Triangle,
+    count: usize,
+) -> Vec<bellman_core::tight::TightPlacement> {
+    let seeds = placement_grid(forest, TIGHT_SEED_POSITIONS, TIGHT_SEED_ANGLES);
+    tight_placements(&Polyline::gibbs_conjecture(), forest, &seeds, count)
+}
+
+fn tight(count: usize) {
+    let forest = Triangle::gibbs_80_80_20();
+    for found in gibbs_tight_placements(&forest, count) {
+        println!(
+            "start ({:+.6}, {:+.6})  rotation {:+.6}  margin {:+.3e}",
+            found.placement.start.x,
+            found.placement.start.y,
+            found.placement.rotation,
+            found.margin
+        );
+    }
 }
 
 fn parse_waypoints(text: &str) -> Result<Vec<Point>> {
@@ -87,11 +125,20 @@ fn check(waypoints: Option<&str>, positions: u32, angles: u32) -> Result<()> {
     Ok(())
 }
 
-fn lower_bound(positions: u32, angles: u32, limits: SearchLimits) -> Result<()> {
+fn lower_bound(grid: (u32, u32), tight_count: usize, limits: SearchLimits) -> Result<()> {
     let forest = Triangle::gibbs_80_80_20();
-    let placements = placement_grid(&forest, positions, angles);
+    let (positions, angles) = grid;
+    let mut placements: Vec<_> = gibbs_tight_placements(&forest, tight_count)
+        .into_iter()
+        .map(|found| found.placement)
+        .collect();
+    placements.extend(placement_grid(&forest, positions, angles));
     let report = search_lower_bound(&forest, &placements, limits)?;
-    println!("placements:      {}", placements.len());
+    println!(
+        "placements:      {} (grid) -> {} (final)",
+        placements.len(),
+        report.placement_count
+    );
     println!("explored nodes:  {}", report.explored_nodes);
     println!("exhaustive:      {}", report.is_exhaustive);
     println!("certified bound: {:.9}", report.certified_bound);
@@ -114,6 +161,10 @@ fn lower_bound(positions: u32, angles: u32, limits: SearchLimits) -> Result<()> 
 
 fn main() -> Result<()> {
     match Cli::parse().command {
+        Command::Tight { count } => {
+            tight(count);
+            Ok(())
+        }
         Command::Check {
             waypoints,
             positions,
@@ -124,12 +175,15 @@ fn main() -> Result<()> {
             angles,
             upper_bound,
             node_budget,
+            tight,
+            deepen,
         } => lower_bound(
-            positions,
-            angles,
+            (positions, angles),
+            tight,
             SearchLimits {
                 upper_bound,
                 node_budget,
+                deepen,
             },
         ),
     }

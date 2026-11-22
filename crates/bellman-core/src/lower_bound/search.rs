@@ -19,6 +19,7 @@ use rayon::prelude::*;
 use crate::escape::{BOUNDARY_TOLERANCE, Placement, escape_margin};
 use crate::geometry::{HalfPlane, Point, Triangle};
 use crate::lower_bound::ordered::{OrderedError, OrderedSolution, solve_ordered};
+use crate::tight::tighten;
 
 /// Stopping rules of the search.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -27,6 +28,8 @@ pub struct SearchLimits {
     pub upper_bound: f64,
     /// Maximum number of explored nodes before the search stops.
     pub node_budget: usize,
+    /// Refine each trapping grid placement into a deeper one (continuous oracle).
+    pub deepen: bool,
 }
 
 /// Outcome of a search.
@@ -40,6 +43,8 @@ pub struct SearchReport {
     pub explored_nodes: usize,
     /// False when the budget stopped the search before it closed every node.
     pub is_exhaustive: bool,
+    /// Placements known at the end, grid plus those found by deepening.
+    pub placement_count: usize,
 }
 
 /// Lower-bounds the escape length of `forest` over `placements`.
@@ -53,7 +58,7 @@ pub fn search_lower_bound(
 ) -> Result<SearchReport, OrderedError> {
     let mut searcher = Searcher {
         forest,
-        placements,
+        placements: placements.to_vec(),
         exits: placements
             .iter()
             .map(|placement| placement.exit_half_planes(forest))
@@ -77,6 +82,7 @@ pub fn search_lower_bound(
         best_waypoints: searcher.best_waypoints,
         explored_nodes: searcher.explored_nodes,
         is_exhaustive: searcher.is_exhaustive,
+        placement_count: searcher.placements.len(),
     })
 }
 
@@ -121,7 +127,7 @@ impl Ord for ByBound {
 
 struct Searcher<'problem> {
     forest: &'problem Triangle,
-    placements: &'problem [Placement],
+    placements: Vec<Placement>,
     exits: Vec<[HalfPlane; 3]>,
     limits: SearchLimits,
     incumbent: f64,
@@ -177,19 +183,35 @@ impl Searcher<'_> {
         self.terminal_minimum = self.terminal_minimum.min(bound);
     }
 
-    /// Placement whose best path vertex stays deepest inside the forest.
-    fn most_trapped(&self, waypoints: &[Point]) -> Option<usize> {
-        self.placements
+    /// Placement whose best path vertex stays deepest inside the forest; with
+    /// `deepen`, refined off the grid and registered as a new placement.
+    fn most_trapped(&mut self, waypoints: &[Point]) -> Option<usize> {
+        let vertices: Vec<Point> = std::iter::once(Point::ORIGIN)
+            .chain(waypoints.iter().copied())
+            .collect();
+        let (index, margin) = self
+            .placements
             .iter()
             .enumerate()
             .map(|(index, placement)| {
-                let vertices = std::iter::once(Point::ORIGIN).chain(waypoints.iter().copied());
-                let margin = escape_margin(vertices, self.forest, *placement);
-                (index, margin)
+                (
+                    index,
+                    escape_margin(vertices.iter().copied(), self.forest, *placement),
+                )
             })
             .filter(|(_, margin)| *margin < -BOUNDARY_TOLERANCE)
-            .min_by(|left, right| left.1.total_cmp(&right.1))
-            .map(|(index, _)| index)
+            .min_by(|left, right| left.1.total_cmp(&right.1))?;
+        if !self.limits.deepen {
+            return Some(index);
+        }
+        let deeper = tighten(&vertices, self.forest, self.placements[index]);
+        if deeper.margin >= margin {
+            return Some(index);
+        }
+        self.placements.push(deeper.placement);
+        self.exits
+            .push(deeper.placement.exit_half_planes(self.forest));
+        Some(self.placements.len() - 1)
     }
 
     fn children(&mut self, visits: &[Visit], trapped: usize) -> Result<Vec<Node>, OrderedError> {
@@ -234,6 +256,7 @@ mod tests {
     const GENEROUS: SearchLimits = SearchLimits {
         upper_bound: f64::INFINITY,
         node_budget: 1_000_000,
+        deepen: false,
     };
 
     #[test]
@@ -297,6 +320,22 @@ mod tests {
 
         assert!(!partial.is_exhaustive);
         assert!(partial.certified_bound <= full.certified_bound + 1e-9);
+    }
+
+    #[test]
+    fn deepening_registers_new_placements_and_stays_below_gibbs() {
+        let forest = Triangle::gibbs_80_80_20();
+        let placements = placement_grid(&forest, 3, 8);
+        let deepening = SearchLimits {
+            deepen: true,
+            node_budget: 200,
+            ..GENEROUS
+        };
+
+        let report = search_lower_bound(&forest, &placements, deepening).expect("solvable");
+
+        assert!(report.placement_count > placements.len());
+        assert!(report.certified_bound <= 2.0 + 1e-6);
     }
 
     #[test]
