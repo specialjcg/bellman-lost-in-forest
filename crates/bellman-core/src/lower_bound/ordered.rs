@@ -11,26 +11,7 @@ use clarabel::solver::{
 };
 use thiserror::Error;
 
-use crate::geometry::Point;
-
-/// The closed half-plane `{q : normal·q ≥ offset}`.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct HalfPlane {
-    pub normal: Point,
-    pub offset: f64,
-}
-
-impl HalfPlane {
-    /// Orthogonal projection of `point` onto the half-plane, identity inside.
-    #[must_use]
-    pub fn pushed_inside(self, point: Point) -> Point {
-        let shortfall = self.offset - self.normal.dot(point);
-        if shortfall <= 0.0 {
-            return point;
-        }
-        point + self.normal.scaled(shortfall / self.normal.dot(self.normal))
-    }
-}
+use crate::geometry::{HalfPlane, Point};
 
 #[derive(Debug, Error)]
 pub enum OrderedError {
@@ -252,17 +233,6 @@ mod tests {
         let solution = solve_ordered(&sequence).expect("solvable");
 
         assert!((solution.certified_bound - 3.0).abs() < TOLERANCE);
-    }
-
-    #[test]
-    fn pushed_inside_projects_outside_points_and_keeps_inside_ones() {
-        let constraint = half_plane(0.0, 2.0, 1.0);
-
-        let projected = constraint.pushed_inside(Point::new(3.0, -1.0));
-        let untouched = constraint.pushed_inside(Point::new(3.0, 1.0));
-
-        assert!((projected - Point::new(3.0, 0.5)).norm() < 1e-12);
-        assert_eq!(untouched, Point::new(3.0, 1.0));
     }
 
     #[test]

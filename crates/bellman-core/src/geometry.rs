@@ -59,6 +59,25 @@ impl Sub for Point {
     }
 }
 
+/// The closed half-plane `{q : normal·q ≥ offset}`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HalfPlane {
+    pub normal: Point,
+    pub offset: f64,
+}
+
+impl HalfPlane {
+    /// Orthogonal projection of `point` onto the half-plane, identity inside.
+    #[must_use]
+    pub fn pushed_inside(self, point: Point) -> Point {
+        let shortfall = self.offset - self.normal.dot(point);
+        if shortfall <= 0.0 {
+            return point;
+        }
+        point + self.normal.scaled(shortfall / self.normal.dot(self.normal))
+    }
+}
+
 #[derive(Debug, Error, PartialEq)]
 pub enum GeometryError {
     #[error("base angle must lie strictly between 0 and 90 degrees, got {0}")]
@@ -129,14 +148,19 @@ impl Triangle {
     /// positive outside. Negative means strictly inside, at that depth.
     #[must_use]
     pub fn outside_excess(&self, point: Point) -> f64 {
-        self.edges()
-            .map(|(start, end)| {
-                let direction = end - start;
-                let outward_normal =
-                    Point::new(direction.y, -direction.x).scaled(1.0 / direction.norm());
-                (point - start).dot(outward_normal)
-            })
+        self.outward_edge_lines()
+            .map(|(outward_normal, point_on_line)| (point - point_on_line).dot(outward_normal))
             .fold(f64::NEG_INFINITY, f64::max)
+    }
+
+    /// Each edge as its unit outward normal and a point of its supporting line.
+    pub fn outward_edge_lines(&self) -> impl Iterator<Item = (Point, Point)> + '_ {
+        self.edges().map(|(start, end)| {
+            let direction = end - start;
+            let outward_normal =
+                Point::new(direction.y, -direction.x).scaled(1.0 / direction.norm());
+            (outward_normal, start)
+        })
     }
 
     #[must_use]
@@ -176,6 +200,20 @@ mod tests {
     use super::*;
 
     const TOLERANCE: f64 = 1e-12;
+
+    #[test]
+    fn pushed_inside_projects_outside_points_and_keeps_inside_ones() {
+        let constraint = HalfPlane {
+            normal: Point::new(0.0, 2.0),
+            offset: 1.0,
+        };
+
+        let projected = constraint.pushed_inside(Point::new(3.0, -1.0));
+        let untouched = constraint.pushed_inside(Point::new(3.0, 1.0));
+
+        assert!((projected - Point::new(3.0, 0.5)).norm() < 1e-12);
+        assert_eq!(untouched, Point::new(3.0, 1.0));
+    }
 
     #[test]
     fn gibbs_triangle_has_unit_base_and_equal_long_sides() {
