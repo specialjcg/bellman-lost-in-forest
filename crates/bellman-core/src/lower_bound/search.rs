@@ -16,7 +16,7 @@ use std::collections::{BinaryHeap, HashSet};
 
 use rayon::prelude::*;
 
-use crate::escape::{BOUNDARY_TOLERANCE, Placement};
+use crate::escape::{BOUNDARY_TOLERANCE, Placement, escape_margin};
 use crate::geometry::{HalfPlane, Point, Triangle};
 use crate::lower_bound::ordered::{OrderedError, OrderedSolution, solve_ordered};
 
@@ -183,10 +183,8 @@ impl Searcher<'_> {
             .iter()
             .enumerate()
             .map(|(index, placement)| {
-                let margin = std::iter::once(Point::ORIGIN)
-                    .chain(waypoints.iter().copied())
-                    .map(|vertex| self.forest.outside_excess(placement.apply(vertex)))
-                    .fold(f64::NEG_INFINITY, f64::max);
+                let vertices = std::iter::once(Point::ORIGIN).chain(waypoints.iter().copied());
+                let margin = escape_margin(vertices, self.forest, *placement);
                 (index, margin)
             })
             .filter(|(_, margin)| *margin < -BOUNDARY_TOLERANCE)

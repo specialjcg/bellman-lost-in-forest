@@ -50,9 +50,21 @@ impl Placement {
 /// checking the vertices suffices.
 #[must_use]
 pub fn escapes(path: &Polyline, forest: &Triangle, placement: Placement) -> bool {
-    path.vertices()
-        .iter()
-        .any(|vertex| forest.outside_excess(placement.apply(*vertex)) >= -BOUNDARY_TOLERANCE)
+    escape_margin(path.vertices().iter().copied(), forest, placement) >= -BOUNDARY_TOLERANCE
+}
+
+/// How far beyond the boundary the path gets for this placement: non-negative
+/// when it escapes, minus the depth of its farthest-reaching vertex otherwise.
+#[must_use]
+pub fn escape_margin(
+    vertices: impl IntoIterator<Item = Point>,
+    forest: &Triangle,
+    placement: Placement,
+) -> f64 {
+    vertices
+        .into_iter()
+        .map(|vertex| forest.outside_excess(placement.apply(vertex)))
+        .fold(f64::NEG_INFINITY, f64::max)
 }
 
 /// Grid of placements: strictly interior barycentric points, weights
