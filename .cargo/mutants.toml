@@ -1,0 +1,10 @@
+# Equivalent mutants, justified one by one.
+exclude_re = [
+    # BinaryHeap only calls Ord::cmp; PartialEq/PartialOrd exist to satisfy the bounds.
+    "impl PartialEq for ByBound",
+    "impl PartialOrd for ByBound",
+    # Replacing the best path by one of equal length leaves best_length unchanged.
+    "replace < with <= in Searcher<'_>::record_leaf",
+    # Margin exactly equal to -BOUNDARY_TOLERANCE has measure zero.
+    "replace < with <= in Searcher<'_>::most_trapped",
+]
