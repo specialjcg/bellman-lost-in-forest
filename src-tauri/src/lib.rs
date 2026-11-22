@@ -13,7 +13,8 @@ pub fn run() {
             commands::placement_cloud,
             commands::gibbs_tight,
             commands::forest_outline,
-            commands::escape_margin
+            commands::escape_margin,
+            commands::judge_path
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -1,6 +1,6 @@
 //! Thin Tauri wrappers over [`crate::cloud`].
 
-use crate::cloud::{self, Sample};
+use crate::cloud::{self, Judgement, Sample};
 
 #[tauri::command]
 pub fn placement_cloud(
@@ -30,4 +30,9 @@ pub fn escape_margin(
     theta: f64,
 ) -> Result<f64, String> {
     cloud::margin_at(waypoints.as_deref(), x, y, theta).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn judge_path(waypoints: Option<Vec<[f64; 2]>>) -> Result<Judgement, String> {
+    cloud::judge_path(waypoints.as_deref()).map_err(|error| error.to_string())
 }

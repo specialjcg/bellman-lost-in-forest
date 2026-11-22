@@ -1,4 +1,4 @@
-module ForestScene exposing (view)
+module ForestScene exposing (camera, view)
 
 {-| The 80-80-20 forest seen from above: ground, trees, the hiker and the
 path, orange while inside the forest and green once out.
@@ -144,29 +144,30 @@ path outline placement waypoints =
         ++ [ marker hikerColor 0.04 ( placement.x, placement.y ) ]
 
 
+camera : Scene.Camera -> Camera3d.Camera3d Meters Scene.WorldCoordinates
+camera orbit =
+    Camera3d.orbitZ
+        { focalPoint = Point3d.meters 0 1.3 0
+        , azimuth = Angle.degrees orbit.azimuthDegrees
+        , elevation = Angle.degrees orbit.elevationDegrees
+        , distance = Length.meters orbit.distance
+        , projection = Camera3d.Perspective
+        , fov = Camera3d.angle (Angle.degrees 35)
+        }
+
+
 view :
     { width : Int, height : Int }
     -> Scene.Camera
     -> { outline : List ( Float, Float ), trees : List ( Float, Float ), placement : Placement, waypoints : List ( Float, Float ) }
     -> Html msg
-view size camera content =
-    let
-        sceneCamera =
-            Camera3d.orbitZ
-                { focalPoint = Point3d.meters 0 1.3 0
-                , azimuth = Angle.degrees camera.azimuthDegrees
-                , elevation = Angle.degrees camera.elevationDegrees
-                , distance = Length.meters camera.distance
-                , projection = Camera3d.Perspective
-                , fov = Camera3d.angle (Angle.degrees 35)
-                }
-    in
+view size orbit content =
     Scene3d.sunny
         { upDirection = Direction3d.positiveZ
         , sunlightDirection = Direction3d.xyZ (Angle.degrees -60) (Angle.degrees -55)
         , shadows = False
         , dimensions = ( Pixels.int size.width, Pixels.int size.height )
-        , camera = sceneCamera
+        , camera = camera orbit
         , clipDepth = Length.meters 0.05
         , background = Scene3d.backgroundColor (Color.rgb255 150 190 230)
         , entities =

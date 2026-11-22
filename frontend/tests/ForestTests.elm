@@ -57,6 +57,32 @@ suite =
                         |> Maybe.withDefault ( 99, 99 )
                         |> closeTo ( 0.1, 1.7 )
             ]
+        , describe "pathLength"
+            [ test "adds the segments from the origin" <|
+                \_ -> Forest.pathLength [ ( 3, 4 ), ( 3, 5 ) ] |> Expect.within (Absolute 1.0e-12) 6
+            , test "measures Gibbs' path as two" <|
+                \_ -> Forest.pathLength Forest.gibbsWaypoints |> Expect.within (Absolute 1.0e-12) 2
+            ]
+        , describe "toPathFrame"
+            [ test "undoes placePath" <|
+                \_ ->
+                    let
+                        placement =
+                            { x = 0.1, y = 0.7, theta = 2.3 }
+                    in
+                    Forest.placePath placement [ ( 0.4, -0.3 ) ]
+                        |> List.drop 1
+                        |> List.head
+                        |> Maybe.withDefault ( 99, 99 )
+                        |> Forest.toPathFrame placement
+                        |> closeTo ( 0.4, -0.3 )
+            ]
+        , describe "formatWaypoints"
+            [ test "writes pairs readable by the path field" <|
+                \_ -> Forest.formatWaypoints [ ( 1, 0 ), ( 0.5, 0.8664 ) ] |> Expect.equal "1,0;0.5,0.866"
+            , test "rounds negative coordinates too" <|
+                \_ -> Forest.formatWaypoints [ ( -0.1234, 2 ) ] |> Expect.equal "-0.123,2"
+            ]
         , describe "splitAtExit"
             [ test "cuts the path where it crosses the edge" <|
                 \_ ->

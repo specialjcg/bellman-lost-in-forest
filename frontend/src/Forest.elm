@@ -1,8 +1,11 @@
 module Forest exposing
     ( Placement
+    , formatWaypoints
     , gibbsWaypoints
     , insideDepth
+    , pathLength
     , placePath
+    , toPathFrame
     , splitAtExit
     , treePositions
     )
@@ -183,3 +186,48 @@ exitPoint outline (( fromX, fromY ) as from) (( toX, toY ) as to) =
             )
         |> List.minimum
         |> Maybe.map (\fraction -> ( fromX + fraction * (toX - fromX), fromY + fraction * (toY - fromY) ))
+
+
+{-| Length of the path from the origin through the waypoints.
+-}
+pathLength : List ( Float, Float ) -> Float
+pathLength waypoints =
+    let
+        points =
+            ( 0, 0 ) :: waypoints
+    in
+    List.map2 distance points (List.drop 1 points)
+        |> List.sum
+
+
+distance : ( Float, Float ) -> ( Float, Float ) -> Float
+distance ( fromX, fromY ) ( toX, toY ) =
+    sqrt ((toX - fromX) ^ 2 + (toY - fromY) ^ 2)
+
+
+{-| Inverse of [`placePath`](#placePath) for one point: a forest point seen
+from the hiker's frame.
+-}
+toPathFrame : Placement -> ( Float, Float ) -> ( Float, Float )
+toPathFrame placement ( x, y ) =
+    let
+        ( shiftedX, shiftedY ) =
+            ( x - placement.x, y - placement.y )
+
+        ( sine, cosine ) =
+            ( sin placement.theta, cos placement.theta )
+    in
+    ( cosine * shiftedX + sine * shiftedY, -sine * shiftedX + cosine * shiftedY )
+
+
+{-| Waypoints as the `x,y;x,y` text of the path field, three decimals.
+-}
+formatWaypoints : List ( Float, Float ) -> String
+formatWaypoints waypoints =
+    let
+        rounded value =
+            String.fromFloat (toFloat (round (value * 1000)) / 1000)
+    in
+    waypoints
+        |> List.map (\( x, y ) -> rounded x ++ "," ++ rounded y)
+        |> String.join ";"

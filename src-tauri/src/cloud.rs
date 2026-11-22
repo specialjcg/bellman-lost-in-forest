@@ -16,6 +16,22 @@ pub const MAX_TIGHT: usize = 100;
 const TIGHT_SEED_POSITIONS: u32 = 24;
 const TIGHT_SEED_ANGLES: u32 = 360;
 
+/// Grid used to judge a player's path: fine enough to catch most failures,
+/// fast enough to answer at once.
+pub const JUDGE_POSITIONS: u32 = 24;
+pub const JUDGE_ANGLES: u32 = 240;
+
+/// Verdict on a path over the judging grid.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Judgement {
+    pub length: f64,
+    pub trapped_count: usize,
+    pub placement_count: usize,
+    /// Placement where the path stays deepest inside, when it is trapped somewhere.
+    pub worst: Option<Sample>,
+}
+
 /// One placement and the path's escape margin there (negative: trapped).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Sample {
@@ -58,6 +74,25 @@ pub fn placement_cloud(
             )
         })
         .collect())
+}
+
+/// Judges the path on the judging grid.
+///
+/// # Errors
+/// Fails on an invalid path.
+pub fn judge_path(waypoints: Option<&[[f64; 2]]>) -> Result<Judgement, CloudError> {
+    let length = path_from(waypoints)?.length();
+    let cloud = placement_cloud(waypoints, JUDGE_POSITIONS, JUDGE_ANGLES)?;
+    let trapped: Vec<&Sample> = cloud.iter().filter(|sample| sample.margin < 0.0).collect();
+    Ok(Judgement {
+        length,
+        trapped_count: trapped.len(),
+        placement_count: cloud.len(),
+        worst: trapped
+            .into_iter()
+            .min_by(|left, right| left.margin.total_cmp(&right.margin))
+            .copied(),
+    })
 }
 
 /// Escape margin of the path for the single placement `(x, y, theta)`.
@@ -214,6 +249,30 @@ mod tests {
 
         assert!((margin + forest.inradius() - 0.01).abs() < 0.01);
         assert!(margin < 0.0);
+    }
+
+    #[test]
+    fn gibbs_path_wins_with_length_two() {
+        let judgement = judge_path(None).expect("valid path");
+
+        assert!((judgement.length - 2.0).abs() < 1e-12);
+        assert_eq!(judgement.trapped_count, 0);
+        assert_eq!(judgement.worst, None);
+    }
+
+    #[test]
+    fn straight_path_loses_at_its_deepest_trap() {
+        let judgement = judge_path(Some(&[[1.5, 0.0]])).expect("valid path");
+        let cloud = placement_cloud(Some(&[[1.5, 0.0]]), JUDGE_POSITIONS, JUDGE_ANGLES)
+            .expect("valid grid");
+        let deepest = cloud
+            .iter()
+            .map(|sample| sample.margin)
+            .fold(f64::INFINITY, f64::min);
+
+        assert!(judgement.trapped_count > 0);
+        assert_eq!(judgement.placement_count, cloud.len());
+        assert_eq!(judgement.worst.map(|worst| worst.margin), Some(deepest));
     }
 
     #[test]

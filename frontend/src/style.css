@@ -22,3 +22,12 @@ body { margin: 0; background: var(--background); color: var(--text); font-family
 .panel button.secondary { background: #2a3240; color: var(--text); font-weight: 400; }
 .verdict { font-size: 15px; font-weight: 600; padding: 8px; background: var(--background); border-radius: 4px; }
 .panel input[type=range] { width: 100%; }
+.rules { margin: 0; font-size: 13px; line-height: 1.4; color: var(--text); }
+.length { font-size: 15px; font-weight: 600; color: var(--accent); }
+.verdict.won { border-left: 4px solid #6fdc5a; }
+.verdict.lost { border-left: 4px solid #e5484d; display: flex; flex-direction: column; gap: 6px; }
+.viewport.drawing { cursor: crosshair; }
+.scoreboard { display: flex; flex-direction: column; gap: 4px; }
+.panel button.attempt { text-align: left; font-family: ui-monospace, monospace; }
+.panel button:disabled { opacity: 0.5; cursor: default; }
+.panel { max-height: 800px; overflow-y: auto; }
