@@ -4,7 +4,7 @@
 //! hiker really is inside the forest (`start`, forest frame) and how the path
 //! frame is rotated relative to the forest (`rotation`).
 
-use crate::geometry::{Point, Triangle};
+use crate::geometry::{HalfPlane, Point, Triangle};
 use crate::path::Polyline;
 
 /// Slack accepted when a path only grazes the boundary. Tight placements of an
@@ -22,6 +22,25 @@ impl Placement {
     #[must_use]
     pub fn apply(self, point: Point) -> Point {
         self.start + point.rotated(self.rotation)
+    }
+
+    /// The three exit half-planes of the forest, expressed in the path frame:
+    /// a path point `q` is outside the forest iff it lies in one of them.
+    #[must_use]
+    pub fn exit_half_planes(self, forest: &Triangle) -> [HalfPlane; 3] {
+        let mut half_planes = [HalfPlane {
+            normal: Point::ORIGIN,
+            offset: 0.0,
+        }; 3];
+        for (half_plane, (outward_normal, point_on_line)) in
+            half_planes.iter_mut().zip(forest.outward_edge_lines())
+        {
+            *half_plane = HalfPlane {
+                normal: outward_normal.rotated(-self.rotation),
+                offset: (point_on_line - self.start).dot(outward_normal),
+            };
+        }
+        half_planes
     }
 }
 
@@ -148,6 +167,23 @@ mod tests {
         assert!(has_escaped);
     }
 
+    #[test]
+    fn exit_half_planes_from_incenter_lie_at_inradius() {
+        let forest = Triangle::gibbs_80_80_20();
+        let placement = Placement {
+            start: forest.incenter(),
+            rotation: 1.0,
+        };
+
+        let half_planes = placement.exit_half_planes(&forest);
+
+        assert!(
+            half_planes
+                .iter()
+                .all(|half_plane| (half_plane.offset - forest.inradius()).abs() < 1e-12)
+        );
+    }
+
     proptest! {
         #[test]
         fn segment_shorter_than_inradius_never_escapes_from_incenter(
@@ -160,6 +196,28 @@ mod tests {
             let placement = Placement { start: forest.incenter(), rotation };
 
             prop_assert!(!escapes(&path, &forest, placement));
+        }
+
+        #[test]
+        fn point_escapes_iff_it_lies_in_an_exit_half_plane(
+            rotation in 0.0..std::f64::consts::TAU,
+            first_weight in 0.05..1.0_f64,
+            second_weight in 0.05..1.0_f64,
+            target_x in -4.0..4.0_f64,
+            target_y in -4.0..4.0_f64,
+        ) {
+            let forest = Triangle::gibbs_80_80_20();
+            let start = forest.barycentric_point([first_weight, second_weight, 0.5]);
+            let placement = Placement { start, rotation };
+            let target = Point::new(target_x, target_y);
+            let path = Polyline::from_origin(&[target]).expect("valid path");
+
+            let in_half_plane = placement
+                .exit_half_planes(&forest)
+                .iter()
+                .any(|half_plane| half_plane.normal.dot(target) >= half_plane.offset - BOUNDARY_TOLERANCE);
+
+            prop_assert_eq!(escapes(&path, &forest, placement), in_half_plane);
         }
     }
 }
