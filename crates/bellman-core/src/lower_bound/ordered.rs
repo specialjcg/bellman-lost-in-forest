@@ -102,7 +102,7 @@ pub fn certify(half_planes: &[HalfPlane], multipliers: &[f64]) -> f64 {
     dual_objective / largest_suffix_norm.max(1.0)
 }
 
-fn path_length(waypoints: &[Point]) -> f64 {
+pub(crate) fn path_length(waypoints: &[Point]) -> f64 {
     waypoints
         .iter()
         .fold((Point::ORIGIN, 0.0), |(previous, total), waypoint| {

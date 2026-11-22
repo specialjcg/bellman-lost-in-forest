@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc afc709e6027980f31f0ecdbefe0931d4e9d2770adbf5d8ee402d2fdd2db8a530 # shrinks to sequence = [HalfPlane { normal: Point { x: 1.0, y: 0.0 }, offset: 0.1 }]
+cc 7a5b15b3a0acd91499e97df154fc00ce316df628a0b340b7fd1643c15c97509e # shrinks to sequence = [HalfPlane { normal: Point { x: 1.0, y: 0.0 }, offset: 0.1 }]

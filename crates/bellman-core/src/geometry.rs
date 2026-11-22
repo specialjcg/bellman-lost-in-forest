@@ -67,6 +67,11 @@ pub struct HalfPlane {
 }
 
 impl HalfPlane {
+    #[must_use]
+    pub fn contains(self, point: Point) -> bool {
+        self.normal.dot(point) >= self.offset
+    }
+
     /// Orthogonal projection of `point` onto the half-plane, identity inside.
     #[must_use]
     pub fn pushed_inside(self, point: Point) -> Point {
