@@ -12,7 +12,9 @@
 //! whole finite placement set and so for the continuous problem.
 
 use std::cmp::Ordering;
-use std::collections::BinaryHeap;
+use std::collections::{BinaryHeap, HashSet};
+
+use rayon::prelude::*;
 
 use crate::escape::{BOUNDARY_TOLERANCE, Placement};
 use crate::geometry::{HalfPlane, Point, Triangle};
@@ -63,6 +65,7 @@ pub fn search_lower_bound(
         terminal_minimum: f64::INFINITY,
         explored_nodes: 0,
         is_exhaustive: true,
+        seen_sequences: HashSet::new(),
     };
     searcher.run(Node {
         visits: Vec::new(),
@@ -78,7 +81,7 @@ pub fn search_lower_bound(
 }
 
 /// One visit of the ordered sequence: escape `placement` through `edge`.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct Visit {
     placement: usize,
     edge: usize,
@@ -127,6 +130,8 @@ struct Searcher<'problem> {
     terminal_minimum: f64,
     explored_nodes: usize,
     is_exhaustive: bool,
+    /// Sequences already queued: different branches can rebuild the same one.
+    seen_sequences: HashSet<Vec<Visit>>,
 }
 
 impl Searcher<'_> {
@@ -189,8 +194,8 @@ impl Searcher<'_> {
             .map(|(index, _)| index)
     }
 
-    fn children(&self, visits: &[Visit], trapped: usize) -> Result<Vec<Node>, OrderedError> {
-        let mut children = Vec::with_capacity(3 * (visits.len() + 1));
+    fn children(&mut self, visits: &[Visit], trapped: usize) -> Result<Vec<Node>, OrderedError> {
+        let mut new_sequences = Vec::with_capacity(3 * (visits.len() + 1));
         for position in 0..=visits.len() {
             for edge in 0..3 {
                 let mut child_visits = visits.to_vec();
@@ -201,17 +206,25 @@ impl Searcher<'_> {
                         edge,
                     },
                 );
-                let half_planes: Vec<HalfPlane> = child_visits
-                    .iter()
-                    .map(|visit| self.exits[visit.placement][visit.edge])
-                    .collect();
-                children.push(Node {
-                    solution: solve_ordered(&half_planes)?,
-                    visits: child_visits,
-                });
+                if self.seen_sequences.insert(child_visits.clone()) {
+                    new_sequences.push(child_visits);
+                }
             }
         }
-        Ok(children)
+        let exits = &self.exits;
+        new_sequences
+            .into_par_iter()
+            .map(|child_visits| {
+                let half_planes: Vec<HalfPlane> = child_visits
+                    .iter()
+                    .map(|visit| exits[visit.placement][visit.edge])
+                    .collect();
+                Ok(Node {
+                    solution: solve_ordered(&half_planes)?,
+                    visits: child_visits,
+                })
+            })
+            .collect()
     }
 }
 

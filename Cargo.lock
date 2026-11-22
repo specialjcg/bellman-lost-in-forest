@@ -89,6 +89,7 @@ version = "0.1.0"
 dependencies = [
  "clarabel",
  "proptest",
+ "rayon",
  "thiserror 2.0.21",
 ]
 
