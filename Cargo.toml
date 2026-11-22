@@ -1,0 +1,26 @@
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[workspace.lints.clippy]
+# Correctness lints are bugs, not style opinions.
+correctness = { level = "deny", priority = -1 }
+complexity = { level = "warn", priority = -1 }
+perf = { level = "warn", priority = -1 }
+suspicious = { level = "warn", priority = -1 }
+
+[workspace.dependencies]
+bellman-core = { path = "crates/bellman-core" }
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+proptest = "1"
+rayon = "1"
+thiserror = "2"
+
+[profile.release]
+lto = true
+codegen-units = 1

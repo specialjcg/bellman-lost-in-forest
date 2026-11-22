@@ -1,0 +1,13 @@
+[package]
+name = "bellman-cli"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+bellman-core.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+rayon.workspace = true
+
+[lints]
+workspace = true
