@@ -30,3 +30,13 @@ thiserror = "2"
 [profile.release]
 lto = true
 codegen-units = 1
+
+# The proof search runs inside the dev app: optimise the numeric crates only.
+[profile.dev.package.bellman-core]
+opt-level = 3
+
+[profile.dev.package.clarabel]
+opt-level = 3
+
+[profile.dev.package.num-bigint]
+opt-level = 3
