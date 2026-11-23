@@ -237,6 +237,35 @@ struct Evaluation {
     multipliers: Option<Vec<Rational>>,
 }
 
+/// How promising branching on a placement is, judged on its children.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct BranchScore {
+    closed_children: usize,
+    weakest_bound: f64,
+}
+
+impl BranchScore {
+    fn of<'evaluation>(children: impl Iterator<Item = &'evaluation Evaluation>) -> Self {
+        children.fold(
+            Self {
+                closed_children: 0,
+                weakest_bound: f64::INFINITY,
+            },
+            |score, child| Self {
+                closed_children: score.closed_children + usize::from(child.multipliers.is_some()),
+                weakest_bound: score.weakest_bound.min(child.solution.certified_bound),
+            },
+        )
+    }
+
+    /// More closed children first, then the higher weakest bound.
+    fn beats(&self, other: &Self) -> bool {
+        self.closed_children > other.closed_children
+            || (self.closed_children == other.closed_children
+                && self.weakest_bound > other.weakest_bound)
+    }
+}
+
 struct Prover<'target> {
     exits: Vec<[ExactHalfPlane; 3]>,
     float_exits: Vec<[HalfPlane; 3]>,
@@ -256,15 +285,15 @@ impl Prover<'_> {
     }
 
     /// Among the most trapped placements, the one whose insertions close the
-    /// most children, ties broken by the weakest child bound; `None` when the
-    /// node's path escapes every placement.
+    /// most children, ties broken by the strongest weakest child; `None` when
+    /// the node's path escapes every placement.
     fn branching_placement(
         &mut self,
         visits: &[Visit],
         solution: &OrderedSolution,
     ) -> Result<Option<usize>, OrderedError> {
         let candidates = self.most_trapped(&solution.waypoints);
-        let mut best: Option<(usize, (usize, f64))> = None;
+        let mut best: Option<(usize, BranchScore)> = None;
         for placement in candidates {
             let children: Vec<Vec<Visit>> = insertions(visits, placement)
                 .filter(|child| !self.evaluated.contains_key(child))
@@ -277,17 +306,9 @@ impl Prover<'_> {
                 })
                 .collect::<Result<_, OrderedError>>()?;
             self.evaluated.extend(fresh);
-            let score = insertions(visits, placement)
-                .map(|child| &self.evaluated[&child])
-                .fold((0, f64::INFINITY), |(closed, weakest), evaluation| {
-                    (
-                        closed + usize::from(evaluation.multipliers.is_some()),
-                        weakest.min(evaluation.solution.certified_bound),
-                    )
-                });
-            if best.is_none_or(|(_, best_score)| {
-                score.0 > best_score.0 || (score.0 == best_score.0 && score.1 > best_score.1)
-            }) {
+            let score =
+                BranchScore::of(insertions(visits, placement).map(|child| &self.evaluated[&child]));
+            if best.is_none_or(|(_, best_score)| score.beats(&best_score)) {
                 best = Some((placement, score));
             }
         }
@@ -460,6 +481,50 @@ mod tests {
         );
 
         assert_eq!(verify(&tree), Ok(()));
+    }
+
+    /// Golden regression on the branching heuristic: on the command-line
+    /// default grid it builds exactly this tree; update the count when the
+    /// heuristic is deliberately improved.
+    #[test]
+    fn default_grid_proof_stays_minimal() {
+        let forest = ExactForest::below_gibbs();
+
+        let tree = proved(
+            prove(
+                &forest,
+                grid(&forest, 6, 36),
+                &rational_below(0.9, 10),
+                LIMITS,
+            )
+            .expect("solvable"),
+        );
+
+        assert_eq!(tree.nodes.len(), 274);
+    }
+
+    fn score(closed_children: usize, weakest_bound: f64) -> BranchScore {
+        BranchScore {
+            closed_children,
+            weakest_bound,
+        }
+    }
+
+    #[test]
+    fn more_closed_children_beat_a_stronger_weakest_child() {
+        assert!(score(3, 0.1).beats(&score(2, 0.9)));
+        assert!(!score(2, 0.9).beats(&score(3, 0.1)));
+    }
+
+    #[test]
+    fn equal_closed_children_are_split_by_the_weakest_child() {
+        assert!(score(2, 0.5).beats(&score(2, 0.4)));
+        assert!(!score(2, 0.4).beats(&score(2, 0.5)));
+    }
+
+    #[test]
+    fn an_equal_score_does_not_replace_the_more_trapped_candidate() {
+        assert!(!score(2, 0.5).beats(&score(2, 0.5)));
     }
 
     #[test]
