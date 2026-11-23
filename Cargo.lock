@@ -182,6 +182,7 @@ name = "bellman-desktop"
 version = "0.1.0"
 dependencies = [
  "bellman-core",
+ "num-traits",
  "rayon",
  "serde",
  "serde_json",

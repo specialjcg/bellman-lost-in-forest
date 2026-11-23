@@ -1,7 +1,8 @@
 port module Main exposing (main)
 
-{-| Two tabs: the explanation, and the simulation where the computer tries
-to lay the drawn plan, as a rigid wire, strictly inside the forest.
+{-| Three tabs: the explanation, the simulation where the computer tries
+to lay the drawn plan, as a rigid wire, strictly inside the forest, and the
+proof that every plan shorter than a target stays trapped somewhere.
 -}
 
 import Axis3d
@@ -17,6 +18,8 @@ import Html.Events as Events
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
 import Length
+import LowerBound
+import LowerBoundView
 import Plane3d
 import Point2d
 import Point3d
@@ -57,6 +60,13 @@ straightWaypoints =
 type ActiveView
     = ExplainView
     | SimulationView
+    | LowerBoundView
+
+
+type ProofState
+    = NoProof
+    | Proving
+    | Browsing LowerBound.Browse
 
 
 type Replay
@@ -73,6 +83,8 @@ type alias Model =
     , plan : List ( Float, Float )
     , placement : Forest.Placement
     , replay : Replay
+    , proofTarget : Float
+    , proof : ProofState
     , isDragging : Bool
     , dragTravel : Float
     , error : Maybe String
@@ -92,6 +104,11 @@ type Msg
     | SearchRequested
     | ReplayRequested
     | Ticked Float
+    | ProofTargetChosen Float
+    | ProofRequested
+    | ProofPlayToggled
+    | ProofNodeChosen Int
+    | ProofTicked Float
 
 
 main : Program () Model Msg
@@ -108,6 +125,8 @@ init _ =
       , plan = Forest.gibbsWaypoints
       , placement = drawingPlacement
       , replay = Idle
+      , proofTarget = 0.8
+      , proof = NoProof
       , isDragging = False
       , dragTravel = 0
       , error = Nothing
@@ -118,6 +137,13 @@ init _ =
 
 
 -- UPDATE
+
+
+{-| Targets offered for the proof: beyond, the tree grows too large to replay.
+-}
+proofTargets : List Float
+proofTargets =
+    [ 0.5, 0.7, 0.8, 0.9 ]
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -186,6 +212,36 @@ update msg model =
 
                 _ ->
                     ( model, Cmd.none )
+
+        ProofTargetChosen target ->
+            ( { model | proofTarget = target }, Cmd.none )
+
+        ProofRequested ->
+            ( { model | proof = Proving, error = Nothing }
+            , callBackend
+                { cmd = "lower_bound_proof"
+                , payload = Encode.object [ ( "target", Encode.float model.proofTarget ) ]
+                }
+            )
+
+        ProofPlayToggled ->
+            ( mapBrowse LowerBound.togglePlay model, Cmd.none )
+
+        ProofNodeChosen index ->
+            ( mapBrowse (LowerBound.goTo index) model, Cmd.none )
+
+        ProofTicked milliseconds ->
+            ( mapBrowse (LowerBound.advance milliseconds) model, Cmd.none )
+
+
+mapBrowse : (LowerBound.Browse -> LowerBound.Browse) -> Model -> Model
+mapBrowse change model =
+    case model.proof of
+        Browsing browse ->
+            { model | proof = Browsing (change browse) }
+
+        _ ->
+            model
 
 
 {-| A new plan cancels the last search: the hiker goes back to the drawing spot.
@@ -263,6 +319,7 @@ encodePoint ( x, y ) =
 type Reply
     = Outline (List ( Float, Float ))
     | SearchDone Simulation.Search
+    | ProofDone LowerBound.Proof
     | Failure String
 
 
@@ -275,11 +332,14 @@ applyReply value model =
         Ok (SearchDone search) ->
             showFrame { model | replay = Playing { search = search, elapsed = 0 } }
 
+        Ok (ProofDone proof) ->
+            { model | proof = Browsing (LowerBound.start proof) }
+
         Ok (Failure error) ->
-            { model | error = Just error, replay = Idle }
+            { model | error = Just error, replay = Idle, proof = NoProof }
 
         Err error ->
-            { model | error = Just (Decode.errorToString error), replay = Idle }
+            { model | error = Just (Decode.errorToString error), replay = Idle, proof = NoProof }
 
 
 replyDecoder : Decoder Reply
@@ -303,6 +363,9 @@ successDecoder cmd =
 
         "fit_search" ->
             Decode.map SearchDone (Decode.field "data" Simulation.searchDecoder)
+
+        "lower_bound_proof" ->
+            Decode.map ProofDone (Decode.field "data" LowerBound.proofDecoder)
 
         unknown ->
             Decode.fail ("commande inconnue " ++ unknown)
@@ -328,6 +391,16 @@ subscriptions model =
 
                 else
                     Browser.Events.onAnimationFrameDelta Ticked
+
+            _ ->
+                Sub.none
+        , case model.proof of
+            Browsing browse ->
+                if browse.isPlaying then
+                    Browser.Events.onAnimationFrameDelta ProofTicked
+
+                else
+                    Sub.none
 
             _ ->
                 Sub.none
@@ -360,6 +433,9 @@ view model =
 
             SimulationView ->
                 viewSimulation model
+
+            LowerBoundView ->
+                viewLowerBound model
         ]
 
 
@@ -376,6 +452,7 @@ viewTabs activeView =
     div [ Attributes.class "tabs" ]
         [ tab ExplainView "Comprendre le problème"
         , tab SimulationView "Simulation : le fil rentre-t-il ?"
+        , tab LowerBoundView "Borne inférieure : la preuve"
         ]
 
 
@@ -505,3 +582,115 @@ viewVerdict search =
 rounded : Float -> String
 rounded value =
     String.fromFloat (toFloat (round (value * 1000)) / 1000)
+
+
+
+-- LOWER BOUND
+
+
+viewLowerBound : Model -> Html Msg
+viewLowerBound model =
+    div [ Attributes.class "layout" ]
+        [ div [ Attributes.class "panel" ] (viewProofIntro model ++ viewProofControls model)
+        , div [ Attributes.class "viewport proof" ]
+            [ case model.proof of
+                Browsing browse ->
+                    LowerBound.current browse
+                        |> Maybe.map LowerBoundView.view
+                        |> Maybe.withDefault (text "")
+
+                Proving ->
+                    p [] [ text "Construction et vérification exacte de la preuve…" ]
+
+                NoProof ->
+                    p [] [ text "Choisis une longueur et lance la preuve." ]
+            ]
+        ]
+
+
+viewProofIntro : Model -> List (Html Msg)
+viewProofIntro model =
+    let
+        targetButton target =
+            button
+                [ Attributes.classList [ ( "secondary", target /= model.proofTarget ) ]
+                , Events.onClick (ProofTargetChosen target)
+                , Attributes.disabled (model.proof == Proving)
+                ]
+                [ text (String.fromFloat target) ]
+    in
+    [ h3 [] [ text "Prouver qu'un plan court échoue" ]
+    , p [] [ text "Vu du randonneur (point rouge, regard vers la droite), chaque forêt possible est posée autour de lui. Un plan sûr doit sortir de toutes." ]
+    , p [] [ text "L'ordinateur choisit quelques forêts et un ordre de sortie. Pour chaque ordre, il calcule le plus court chemin (jaune) qui franchit les bords numérotés dans l'ordre, et un certificat (flèches blanches, longueur ≤ 1) qui prouve qu'aucun chemin plus court n'y arrive." ]
+    , p [] [ text "Si le chemin reste coincé dans une autre forêt (rouge), on la rajoute à toutes les places possibles de l'ordre : chaque cas devient un nœud. Quand tous les cas sont fermés, aucun plan plus court que la cible ne sort de partout." ]
+    , p [] [ text "Longueur à prouver :" ]
+    , div [] (List.map targetButton proofTargets)
+    , button [ Events.onClick ProofRequested, Attributes.disabled (model.proof == Proving) ] [ text "Construire la preuve" ]
+    ]
+        ++ (model.error |> Maybe.map (\error -> [ p [ Attributes.class "error" ] [ text ("Erreur : " ++ error) ] ]) |> Maybe.withDefault [])
+
+
+viewProofControls : Model -> List (Html Msg)
+viewProofControls model =
+    case model.proof of
+        Browsing browse ->
+            let
+                count =
+                    List.length browse.proof.nodes
+
+                closedCount =
+                    List.length (List.filter .isClosed browse.proof.nodes)
+            in
+            [ div [ Attributes.class "verdict" ]
+                [ p [] [ strong [] [ text ("Prouvé et vérifié en arithmétique exacte : tout plan sûr mesure au moins " ++ String.fromFloat browse.proof.target ++ ".") ] ]
+                , p [] [ text (String.fromInt count ++ " nœuds, dont " ++ String.fromInt closedCount ++ " fermés ; " ++ String.fromInt browse.proof.placementsUsed ++ " forêts utilisées sur " ++ String.fromInt browse.proof.placementCount ++ ".") ]
+                ]
+            , div []
+                [ button [ Attributes.class "secondary", Events.onClick (ProofNodeChosen 0) ] [ text "⏮" ]
+                , button [ Attributes.class "secondary", Events.onClick (ProofNodeChosen (browse.index - 1)) ] [ text "◀" ]
+                , button [ Events.onClick ProofPlayToggled ]
+                    [ text
+                        (if browse.isPlaying then
+                            "Pause"
+
+                         else
+                            "Lecture"
+                        )
+                    ]
+                , button [ Attributes.class "secondary", Events.onClick (ProofNodeChosen (browse.index + 1)) ] [ text "▶" ]
+                , button [ Attributes.class "secondary", Events.onClick (ProofNodeChosen (count - 1)) ] [ text "⏭" ]
+                ]
+            , Html.input
+                [ Attributes.type_ "range"
+                , Attributes.min "0"
+                , Attributes.max (String.fromInt (count - 1))
+                , Attributes.value (String.fromInt browse.index)
+                , Attributes.class "proof-slider"
+                , Events.onInput (String.toInt >> Maybe.withDefault 0 >> ProofNodeChosen)
+                ]
+                []
+            , p [] [ text ("Nœud " ++ String.fromInt (browse.index + 1) ++ " / " ++ String.fromInt count) ]
+            ]
+                ++ (LowerBound.current browse |> Maybe.map (viewNodeCaption browse.proof.target) |> Maybe.withDefault [])
+
+        _ ->
+            []
+
+
+viewNodeCaption : Float -> LowerBound.NodeView -> List (Html Msg)
+viewNodeCaption target node =
+    let
+        visitCount =
+            List.length node.forests
+    in
+    [ p [] [ text (String.fromInt visitCount ++ " forêt(s) à quitter dans l'ordre. Plus court chemin : " ++ rounded (Forest.pathLength node.waypoints) ++ ". Certificat : ≥ " ++ rounded node.bound ++ ".") ]
+    , p []
+        [ text
+            (if node.isClosed then
+                "Fermé : le certificat atteint " ++ String.fromFloat target ++ ", tout chemin qui sort de ces forêts dans cet ordre est au moins aussi long."
+
+             else
+                "Ouvert : le chemin jaune reste dans la forêt rouge. On l'insère à chacune des " ++ String.fromInt (visitCount + 1) ++ " places, par chacun des 3 bords : " ++ String.fromInt (3 * (visitCount + 1)) ++ " nouveaux nœuds."
+            )
+        ]
+    ]
