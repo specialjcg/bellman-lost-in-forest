@@ -1,11 +1,18 @@
 //! Command-line driver for the 80-80-20 lost-in-a-forest experiments.
 
+mod certificate;
+
+use std::path::PathBuf;
+
 use anyhow::{Context, Result, bail};
-use bellman_core::escape::{escapes, placement_grid};
+use bellman_core::escape::{Placement, escapes, placement_grid};
 use bellman_core::geometry::{Point, Triangle};
+use bellman_core::lower_bound::exact::ExactForest;
+use bellman_core::lower_bound::proof::ProofLimits;
 use bellman_core::lower_bound::search::{SearchLimits, search_lower_bound};
 use bellman_core::path::Polyline;
 use bellman_core::tight::tight_placements;
+use certificate::{CertificateRequest, certificate};
 use clap::{Parser, Subcommand};
 use rayon::prelude::*;
 
@@ -50,6 +57,30 @@ enum Command {
         /// Tight placements of Gibbs' path added to the grid.
         #[arg(long, default_value_t = 0)]
         tight: usize,
+    },
+    /// Minimal proof tree of a lower bound, checked in exact arithmetic.
+    Certificate {
+        /// Lower bound to prove.
+        #[arg(long)]
+        target: f64,
+        /// Barycentric subdivision of the forest for start positions.
+        #[arg(long, default_value_t = 6)]
+        positions: u32,
+        /// Number of evenly spaced rotations.
+        #[arg(long, default_value_t = 36)]
+        angles: u32,
+        /// Tight placements of Gibbs' path added to the grid.
+        #[arg(long, default_value_t = 0)]
+        tight: usize,
+        /// Maximum number of nodes in the tree.
+        #[arg(long, default_value_t = 200_000)]
+        node_budget: usize,
+        /// Most trapped placements tried as branching candidates per node.
+        #[arg(long, default_value_t = 3)]
+        candidates: usize,
+        /// JSON file receiving the tree.
+        #[arg(long)]
+        out: Option<PathBuf>,
     },
     /// List the placements where Gibbs' path barely escapes.
     Tight {
@@ -125,14 +156,20 @@ fn check(waypoints: Option<&str>, positions: u32, angles: u32) -> Result<()> {
     Ok(())
 }
 
-fn lower_bound(grid: (u32, u32), tight_count: usize, limits: SearchLimits) -> Result<()> {
-    let forest = Triangle::gibbs_80_80_20();
+/// Tight placements of Gibbs' path first, then the grid.
+fn search_placements(forest: &Triangle, grid: (u32, u32), tight_count: usize) -> Vec<Placement> {
     let (positions, angles) = grid;
-    let mut placements: Vec<_> = gibbs_tight_placements(&forest, tight_count)
+    let mut placements: Vec<_> = gibbs_tight_placements(forest, tight_count)
         .into_iter()
         .map(|found| found.placement)
         .collect();
-    placements.extend(placement_grid(&forest, positions, angles));
+    placements.extend(placement_grid(forest, positions, angles));
+    placements
+}
+
+fn lower_bound(grid: (u32, u32), tight_count: usize, limits: SearchLimits) -> Result<()> {
+    let forest = Triangle::gibbs_80_80_20();
+    let placements = search_placements(&forest, grid, tight_count);
     let report = search_lower_bound(&forest, &placements, limits)?;
     println!(
         "placements:      {} (grid) -> {} (final)",
@@ -170,6 +207,27 @@ fn main() -> Result<()> {
             positions,
             angles,
         } => check(waypoints.as_deref(), positions, angles),
+        Command::Certificate {
+            target,
+            positions,
+            angles,
+            tight,
+            node_budget,
+            candidates,
+            out,
+        } => certificate(CertificateRequest {
+            placements: search_placements(
+                &ExactForest::below_gibbs().triangle(),
+                (positions, angles),
+                tight,
+            ),
+            target,
+            limits: ProofLimits {
+                node_budget,
+                branching_candidates: candidates,
+            },
+            output: out.as_deref(),
+        }),
         Command::LowerBound {
             positions,
             angles,
