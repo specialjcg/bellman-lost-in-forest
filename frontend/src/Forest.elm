@@ -5,8 +5,8 @@ module Forest exposing
     , insideDepth
     , pathLength
     , placePath
-    , toPathFrame
     , splitAtExit
+    , toPathFrame
     , treePositions
     )
 
