@@ -464,6 +464,80 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn forest_contains_its_inside_but_not_beyond_an_edge() {
+        let forest = ExactForest::below_gibbs();
+        let half_height = &forest.height / rational(2, 1);
+        let point = |x: Rational, y: Rational| ExactVector::new(x, y);
+
+        assert!(forest.contains(&point(rational(1, 5), half_height.clone())));
+        assert!(forest.contains(&point(Rational::zero(), forest.height.clone())));
+        assert!(!forest.contains(&point(rational(3, 10), half_height)));
+        assert!(!forest.contains(&point(Rational::zero(), rational(-1, 100))));
+    }
+
+    #[test]
+    fn unrotating_a_vector_by_its_own_direction_lays_it_on_the_x_axis() {
+        let vector = ExactVector::new(rational(3, 1), rational(4, 1));
+        let direction = ExactVector::new(rational(3, 5), rational(4, 5));
+
+        let unrotated = vector.unrotated(&direction);
+
+        assert_eq!(
+            unrotated,
+            ExactVector::new(rational(5, 1), Rational::zero())
+        );
+    }
+
+    #[test]
+    fn start_just_outside_is_pulled_in_without_moving_far() {
+        let forest = ExactForest::below_gibbs();
+        let real_height = 80.0_f64.to_radians().tan() / 2.0;
+        let on_right_edge = Placement {
+            start: Point::new(0.25, real_height / 2.0),
+            rotation: 0.0,
+        };
+
+        let exact = ExactPlacement::approximating(on_right_edge, &forest);
+
+        assert!(exact.is_valid(&forest));
+        assert!((exact.start.to_point() - on_right_edge.start).norm() < 1e-3);
+    }
+
+    #[test]
+    fn suffix_sum_of_norm_exactly_one_is_accepted() {
+        let half_plane = ExactHalfPlane {
+            normal: ExactVector::new(Rational::one(), Rational::zero()),
+            offset: Rational::one(),
+        };
+
+        let holds = certificate_holds(&[half_plane], &[Rational::one()], &Rational::one());
+
+        assert!(holds);
+    }
+
+    #[test]
+    fn rational_multipliers_account_for_normal_lengths() {
+        let half_planes = [
+            ExactHalfPlane {
+                normal: ExactVector::new(rational(2, 1), Rational::zero()),
+                offset: rational(2, 1),
+            },
+            ExactHalfPlane {
+                normal: ExactVector::new(Rational::zero(), rational(3, 1)),
+                offset: rational(3, 1),
+            },
+        ];
+
+        let multipliers = rational_multipliers(&half_planes, &[1.0, 1.0]);
+
+        assert!(certificate_holds(
+            &half_planes,
+            &multipliers,
+            &rational(1_414_213, 1_000_000)
+        ));
+    }
+
     proptest! {
         #[test]
         fn pythagorean_direction_is_exactly_unit_and_close(rotation in -10.0..10.0_f64) {
@@ -473,6 +547,15 @@ mod tests {
             prop_assert!(direction.norm_squared().is_one());
             prop_assert!((point.x - rotation.cos()).abs() < 1e-5);
             prop_assert!((point.y - rotation.sin()).abs() < 1e-5);
+        }
+
+        #[test]
+        fn pythagorean_direction_keeps_small_denominators(rotation in -10.0..10.0_f64) {
+            let direction = pythagorean_direction(rotation);
+
+            let largest = BigInt::from(2_000_000_000_000_i64);
+            prop_assert!(*direction.x.denom() <= largest);
+            prop_assert!(*direction.y.denom() <= largest);
         }
 
         #[test]
