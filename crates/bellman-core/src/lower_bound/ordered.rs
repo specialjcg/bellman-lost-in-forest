@@ -30,6 +30,8 @@ pub struct OrderedSolution {
     pub length: f64,
     /// Certified lower bound of the sub-problem.
     pub certified_bound: f64,
+    /// Raw dual multipliers `λ_k`, one per half-plane, before any scaling.
+    pub multipliers: Vec<f64>,
 }
 
 /// Solves the ordered visiting problem.
@@ -42,6 +44,7 @@ pub fn solve_ordered(half_planes: &[HalfPlane]) -> Result<OrderedSolution, Order
             waypoints: Vec::new(),
             length: 0.0,
             certified_bound: 0.0,
+            multipliers: Vec::new(),
         });
     }
     let problem = ConicProblem::build(half_planes);
@@ -80,6 +83,7 @@ pub fn solve_ordered(half_planes: &[HalfPlane]) -> Result<OrderedSolution, Order
     Ok(OrderedSolution {
         length: path_length(&waypoints),
         certified_bound: certify(half_planes, multipliers),
+        multipliers: multipliers.to_vec(),
         waypoints,
     })
 }

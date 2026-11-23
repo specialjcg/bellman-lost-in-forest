@@ -5,6 +5,9 @@ edition.workspace = true
 
 [dependencies]
 clarabel.workspace = true
+num-bigint.workspace = true
+num-rational.workspace = true
+num-traits.workspace = true
 rayon.workspace = true
 thiserror.workspace = true
 
