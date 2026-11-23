@@ -12,7 +12,7 @@
 //! node as soon as it reaches the target and branches on the placement that
 //! closes the most children, keeping the tree small.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use rayon::prelude::*;
 use thiserror::Error;
@@ -183,7 +183,7 @@ pub fn prove(
         .iter()
         .map(|placement| placement.exit_half_planes(forest))
         .collect();
-    let mut prover = Prover {
+    let prover = Prover {
         float_exits: exits
             .iter()
             .map(|half_planes| half_planes.clone().map(|half_plane| half_plane.to_float()))
@@ -191,36 +191,43 @@ pub fn prove(
         exits,
         target,
         limits,
-        evaluated: HashMap::new(),
     };
+    // Breadth first, a whole level at a time in parallel: a node's step only
+    // depends on its visits, so the tree is the same as in any other order.
+    let mut evaluated: HashMap<Vec<Visit>, Evaluation> = HashMap::new();
+    let mut placed: HashSet<Vec<Visit>> = HashSet::new();
     let mut nodes = Vec::new();
-    let mut pending = vec![Vec::new()];
-    let mut placed: HashMap<Vec<Visit>, ()> = HashMap::new();
-    while let Some(visits) = pending.pop() {
-        if placed.contains_key(&visits) {
-            continue;
-        }
-        if nodes.len() >= limits.node_budget {
+    let mut level = vec![Vec::new()];
+    while !level.is_empty() {
+        if nodes.len() + level.len() > limits.node_budget {
             return Ok(ProveOutcome::BudgetExhausted);
         }
-        let evaluation = prover.evaluate(&visits)?;
-        let step = match evaluation.multipliers {
-            Some(multipliers) => Step::Closed { multipliers },
-            None => {
-                let Some(placement) = prover.branching_placement(&visits, &evaluation.solution)?
-                else {
-                    return Ok(ProveOutcome::Escaped {
-                        waypoints: evaluation.solution.waypoints,
-                    });
-                };
-                pending.extend(
-                    insertions(&visits, placement).filter(|child| !placed.contains_key(child)),
-                );
-                Step::Branch { placement }
-            }
-        };
-        placed.insert(visits.clone(), ());
-        nodes.push(ProofNode { visits, step });
+        let expansions: Vec<Expansion> = level
+            .into_par_iter()
+            .map(|visits| prover.expand(visits, &evaluated))
+            .collect::<Result<_, OrderedError>>()?;
+        let mut next_level = Vec::new();
+        for expansion in expansions {
+            evaluated.extend(expansion.fresh);
+            let step = match expansion.outcome {
+                NodeOutcome::Closed(multipliers) => Step::Closed { multipliers },
+                NodeOutcome::Escaped(waypoints) => return Ok(ProveOutcome::Escaped { waypoints }),
+                NodeOutcome::Branch(placement) => {
+                    for child in insertions(&expansion.visits, placement) {
+                        if placed.insert(child.clone()) {
+                            next_level.push(child);
+                        }
+                    }
+                    Step::Branch { placement }
+                }
+            };
+            placed.insert(expansion.visits.clone());
+            nodes.push(ProofNode {
+                visits: expansion.visits,
+                step,
+            });
+        }
+        level = next_level;
     }
     Ok(ProveOutcome::Proved(ProofTree {
         forest: forest.clone(),
@@ -228,6 +235,19 @@ pub fn prove(
         target: target.clone(),
         nodes,
     }))
+}
+
+enum NodeOutcome {
+    Closed(Vec<Rational>),
+    Branch(usize),
+    Escaped(Vec<Point>),
+}
+
+/// What one node becomes, with the evaluations computed on the way.
+struct Expansion {
+    visits: Vec<Visit>,
+    outcome: NodeOutcome,
+    fresh: HashMap<Vec<Visit>, Evaluation>,
 }
 
 #[derive(Debug, Clone)]
@@ -271,43 +291,70 @@ struct Prover<'target> {
     float_exits: Vec<[HalfPlane; 3]>,
     target: &'target Rational,
     limits: ProofLimits,
-    evaluated: HashMap<Vec<Visit>, Evaluation>,
 }
 
 impl Prover<'_> {
-    fn evaluate(&mut self, visits: &[Visit]) -> Result<Evaluation, OrderedError> {
-        if let Some(evaluation) = self.evaluated.get(visits) {
-            return Ok(evaluation.clone());
-        }
-        let evaluation = evaluate(&self.exits, &self.float_exits, self.target, visits)?;
-        self.evaluated.insert(visits.to_vec(), evaluation.clone());
-        Ok(evaluation)
+    fn expand(
+        &self,
+        visits: Vec<Visit>,
+        evaluated: &HashMap<Vec<Visit>, Evaluation>,
+    ) -> Result<Expansion, OrderedError> {
+        let mut fresh = HashMap::new();
+        let evaluation = match evaluated.get(&visits) {
+            Some(evaluation) => evaluation.clone(),
+            None => evaluate(&self.exits, &self.float_exits, self.target, &visits)?,
+        };
+        let outcome = match evaluation.multipliers {
+            Some(multipliers) => NodeOutcome::Closed(multipliers),
+            None => match self.branching_placement(
+                &visits,
+                &evaluation.solution,
+                evaluated,
+                &mut fresh,
+            )? {
+                Some(placement) => NodeOutcome::Branch(placement),
+                None => NodeOutcome::Escaped(evaluation.solution.waypoints),
+            },
+        };
+        Ok(Expansion {
+            visits,
+            outcome,
+            fresh,
+        })
     }
 
     /// Among the most trapped placements, the one whose insertions close the
     /// most children, ties broken by the strongest weakest child; `None` when
-    /// the node's path escapes every placement.
+    /// the node's path escapes every placement. Children evaluated here are
+    /// added to `fresh`.
     fn branching_placement(
-        &mut self,
+        &self,
         visits: &[Visit],
         solution: &OrderedSolution,
+        evaluated: &HashMap<Vec<Visit>, Evaluation>,
+        fresh: &mut HashMap<Vec<Visit>, Evaluation>,
     ) -> Result<Option<usize>, OrderedError> {
+        let known = |child: &Vec<Visit>, fresh: &HashMap<Vec<Visit>, Evaluation>| {
+            evaluated.contains_key(child) || fresh.contains_key(child)
+        };
         let candidates = self.most_trapped(&solution.waypoints);
         let mut best: Option<(usize, BranchScore)> = None;
         for placement in candidates {
             let children: Vec<Vec<Visit>> = insertions(visits, placement)
-                .filter(|child| !self.evaluated.contains_key(child))
+                .filter(|child| !known(child, fresh))
                 .collect();
-            let fresh: Vec<(Vec<Visit>, Evaluation)> = children
+            let computed: Vec<(Vec<Visit>, Evaluation)> = children
                 .into_par_iter()
                 .map(|child| {
                     let evaluation = evaluate(&self.exits, &self.float_exits, self.target, &child)?;
                     Ok((child, evaluation))
                 })
                 .collect::<Result<_, OrderedError>>()?;
-            self.evaluated.extend(fresh);
-            let score =
-                BranchScore::of(insertions(visits, placement).map(|child| &self.evaluated[&child]));
+            fresh.extend(computed);
+            let score = BranchScore::of(
+                insertions(visits, placement)
+                    .map(|child| evaluated.get(&child).unwrap_or_else(|| &fresh[&child])),
+            );
             if best.is_none_or(|(_, best_score)| score.beats(&best_score)) {
                 best = Some((placement, score));
             }
