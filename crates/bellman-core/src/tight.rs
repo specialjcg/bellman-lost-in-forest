@@ -29,17 +29,31 @@ pub struct TightPlacement {
 /// Pattern search lowering the escape margin from `seed`, start kept strictly inside.
 #[must_use]
 pub fn tighten(path_vertices: &[Point], forest: &Triangle, seed: Placement) -> TightPlacement {
+    tighten_trace(path_vertices, forest, seed)
+        .pop()
+        .expect("a trace always holds its seed")
+}
+
+/// Every placement [`tighten`] moves through, seed first: the margin
+/// strictly decreases along the trace.
+#[must_use]
+pub fn tighten_trace(
+    path_vertices: &[Point],
+    forest: &Triangle,
+    seed: Placement,
+) -> Vec<TightPlacement> {
     let margin_at =
         |placement: Placement| escape_margin(path_vertices.iter().copied(), forest, placement);
-    let mut best = TightPlacement {
+    let mut trace = vec![TightPlacement {
         placement: seed,
         margin: margin_at(seed),
-    };
+    }];
     let mut step = INITIAL_STEP;
     for _ in 0..MAX_MOVES {
         if step < FINAL_STEP {
             break;
         }
+        let best = trace[trace.len() - 1];
         let improved = pattern_moves(best.placement, step)
             .filter(|candidate| forest.outside_excess(candidate.start) < 0.0)
             .map(|candidate| TightPlacement {
@@ -48,11 +62,11 @@ pub fn tighten(path_vertices: &[Point], forest: &Triangle, seed: Placement) -> T
             })
             .find(|candidate| candidate.margin < best.margin);
         match improved {
-            Some(candidate) => best = candidate,
+            Some(candidate) => trace.push(candidate),
             None => step /= 2.0,
         }
     }
-    best
+    trace
 }
 
 /// The six axis moves of size `step` in `(x, y, rotation)`.
@@ -203,6 +217,32 @@ mod tests {
         assert!(tight.margin <= margin_of(&path, &forest, seed));
         assert!(forest.outside_excess(tight.placement.start) < 0.0);
         assert_eq!(tight.margin, margin_of(&path, &forest, tight.placement));
+    }
+
+    #[test]
+    fn trace_starts_at_seed_and_ends_at_tightened_placement() {
+        let forest = Triangle::gibbs_80_80_20();
+        let path = Polyline::gibbs_conjecture();
+        let seed = placement_at(0.0, 0.8, 0.7);
+
+        let trace = tighten_trace(path.vertices(), &forest, seed);
+
+        assert_eq!(trace[0].placement, seed);
+        assert_eq!(
+            trace.last().copied(),
+            Some(tighten(path.vertices(), &forest, seed))
+        );
+    }
+
+    #[test]
+    fn trace_margin_strictly_decreases() {
+        let forest = Triangle::gibbs_80_80_20();
+        let path = Polyline::gibbs_conjecture();
+
+        let trace = tighten_trace(path.vertices(), &forest, placement_at(0.0, 0.8, 0.7));
+
+        assert!(trace.len() > 1);
+        assert!(trace.windows(2).all(|pair| pair[1].margin < pair[0].margin));
     }
 
     #[test]
