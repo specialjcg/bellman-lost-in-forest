@@ -31,3 +31,11 @@ body { margin: 0; background: var(--background); color: var(--text); font-family
 .panel button.attempt { text-align: left; font-family: ui-monospace, monospace; }
 .panel button:disabled { opacity: 0.5; cursor: default; }
 .panel { max-height: 800px; overflow-y: auto; }
+.explain { max-width: 980px; padding: 16px 24px 48px; line-height: 1.5; }
+.explain section { background: var(--panel); border-radius: 8px; padding: 4px 20px 12px; margin-bottom: 16px; }
+.explain h2 { font-size: 18px; color: var(--accent); }
+.explain-row { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
+.explain-row > div:last-child { flex: 1; min-width: 260px; }
+.explain-figure { width: 170px; flex: none; }
+.explain-figure p { font-size: 13px; color: var(--muted); }
+.explain-key { font-size: 17px; font-weight: 600; text-align: center; padding: 10px; border: 1px solid var(--accent); border-radius: 6px; }

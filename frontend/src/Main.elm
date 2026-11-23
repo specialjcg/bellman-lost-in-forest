@@ -10,6 +10,7 @@ import Browser.Events
 import Camera3d
 import Cloud exposing (Sample)
 import Color
+import Explain
 import Forest
 import ForestScene
 import Game
@@ -51,6 +52,7 @@ clickTolerance =
 
 type ActiveView
     = GameView
+    | ExplainView
     | ExploreView
     | PlacementView
 
@@ -581,40 +583,50 @@ view : Model -> Html Msg
 view model =
     div []
         [ viewTabs model.activeView
-        , div [ Attributes.class "layout" ]
+        , case model.activeView of
+            ExplainView ->
+                Explain.view model.outline
+
+            _ ->
+                viewWorkspace model
+        ]
+
+
+viewWorkspace : Model -> Html Msg
+viewWorkspace model =
+    div [ Attributes.class "layout" ]
+        [ case model.activeView of
+            PlacementView ->
+                viewPlacementPanel model
+
+            GameView ->
+                viewGamePanel model
+
+            _ ->
+                viewExplorePanel model
+        , div
+            [ Attributes.classList [ ( "viewport", True ), ( "drawing", model.activeView == GameView ) ]
+            , Events.onMouseDown DragStarted
+            , Events.on "click"
+                (Decode.map2 ViewportClicked
+                    (Decode.field "offsetX" Decode.float)
+                    (Decode.field "offsetY" Decode.float)
+                )
+            , Events.preventDefaultOn "wheel"
+                (Decode.map (\deltaY -> ( Zoomed deltaY, True )) (Decode.field "deltaY" Decode.float))
+            ]
             [ case model.activeView of
-                GameView ->
-                    viewGamePanel model
-
-                ExploreView ->
-                    viewExplorePanel model
-
                 PlacementView ->
-                    viewPlacementPanel model
-            , div
-                [ Attributes.classList [ ( "viewport", True ), ( "drawing", model.activeView == GameView ) ]
-                , Events.onMouseDown DragStarted
-                , Events.on "click"
-                    (Decode.map2 ViewportClicked
-                        (Decode.field "offsetX" Decode.float)
-                        (Decode.field "offsetY" Decode.float)
-                    )
-                , Events.preventDefaultOn "wheel"
-                    (Decode.map (\deltaY -> ( Zoomed deltaY, True )) (Decode.field "deltaY" Decode.float))
-                ]
-                [ case model.activeView of
-                    PlacementView ->
-                        Scene.view viewportSize model.camera model.entities
+                    Scene.view viewportSize model.camera model.entities
 
-                    _ ->
-                        ForestScene.view viewportSize
-                            model.forestCamera
-                            { outline = model.outline
-                            , trees = model.trees
-                            , placement = model.placement
-                            , waypoints = activeWaypoints model
-                            }
-                ]
+                _ ->
+                    ForestScene.view viewportSize
+                        model.forestCamera
+                        { outline = model.outline
+                        , trees = model.trees
+                        , placement = model.placement
+                        , waypoints = activeWaypoints model
+                        }
             ]
         ]
 
@@ -630,7 +642,8 @@ viewTabs activeView =
                 [ text caption ]
     in
     div [ Attributes.class "tabs" ]
-        [ tab GameView "Jeu : battre Gibbs"
+        [ tab ExplainView "Comprendre le problème"
+        , tab GameView "Jeu : battre Gibbs"
         , tab ExploreView "Explorer un chemin"
         , tab PlacementView "Espace des placements (x, y, θ)"
         ]
