@@ -1,7 +1,7 @@
-//! Tauri shell: exposes the placement space to the Elm frontend.
+//! Tauri shell: replays the fit search for the Elm frontend.
 
-pub mod cloud;
 mod commands;
+pub mod simulation;
 
 /// Starts the application.
 ///
@@ -10,11 +10,8 @@ mod commands;
 pub fn run() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
-            commands::placement_cloud,
-            commands::gibbs_tight,
             commands::forest_outline,
-            commands::escape_margin,
-            commands::judge_path
+            commands::fit_search
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -1,20 +1,17 @@
 port module Main exposing (main)
 
-{-| Bellman's lost hiker in the 80-80-20 forest: a game (draw a plan that
-always escapes, shorter than Gibbs'), a free explorer, and the placement space.
+{-| Two tabs: the explanation, and the simulation where the computer tries
+to lay the drawn plan, as a rigid wire, strictly inside the forest.
 -}
 
 import Axis3d
 import Browser
 import Browser.Events
 import Camera3d
-import Cloud exposing (Sample)
-import Color
 import Explain
 import Forest
 import ForestScene
-import Game
-import Html exposing (Html, button, div, input, label, p, span, text)
+import Html exposing (Html, button, div, h3, p, strong, text)
 import Html.Attributes as Attributes
 import Html.Events as Events
 import Json.Decode as Decode exposing (Decoder)
@@ -24,7 +21,7 @@ import Plane3d
 import Point2d
 import Point3d
 import Rectangle2d
-import Scene
+import Simulation exposing (Phase(..), Verdict(..))
 
 
 port callBackend : { cmd : String, payload : Encode.Value } -> Cmd msg
@@ -38,11 +35,6 @@ viewportSize =
     { width = 980, height = 800 }
 
 
-tightCount : Int
-tightCount =
-    40
-
-
 {-| Pointer travel (pixels) below which a press counts as a click, not a drag.
 -}
 clickTolerance : Float
@@ -50,65 +42,56 @@ clickTolerance =
     4
 
 
+{-| Where the hiker stands while the plan is drawn.
+-}
+drawingPlacement : Forest.Placement
+drawingPlacement =
+    { x = 0, y = 0.42, theta = 0 }
+
+
+straightWaypoints : List ( Float, Float )
+straightWaypoints =
+    [ ( 2.5, 0 ) ]
+
+
 type ActiveView
-    = GameView
-    | ExplainView
-    | ExploreView
-    | PlacementView
+    = ExplainView
+    | SimulationView
+
+
+type Replay
+    = Idle
+    | Searching
+    | Playing { search : Simulation.Search, elapsed : Float }
 
 
 type alias Model =
     { activeView : ActiveView
-    , forestCamera : Scene.Camera
-    , trees : List ( Float, Float )
-    , placement : Forest.Placement
-    , margin : Maybe Float
-    , isMarginPending : Bool
-    , isSpinning : Bool
-    , plan : List ( Float, Float )
-    , judgement : Maybe Game.Judgement
-    , isJudging : Bool
-    , scoreboard : List Game.Attempt
-    , samples : List Sample
-    , tight : List Sample
+    , camera : ForestScene.Camera
     , outline : List ( Float, Float )
-    , entities : Scene.Entities
-    , camera : Scene.Camera
+    , trees : List ( Float, Float )
+    , plan : List ( Float, Float )
+    , placement : Forest.Placement
+    , replay : Replay
     , isDragging : Bool
     , dragTravel : Float
-    , showEscaping : Bool
-    , waypointsText : String
-    , positions : Int
-    , angles : Int
-    , status : String
+    , error : Maybe String
     }
 
 
 type Msg
     = GotReply Decode.Value
+    | ViewSelected ActiveView
     | DragStarted
     | DragStopped
     | Dragged Float Float
     | Zoomed Float
     | ViewportClicked Float Float
-    | ViewSelected ActiveView
-    | EscapingToggled Bool
-    | WaypointsChanged String
-    | PositionsChanged String
-    | AnglesChanged String
-    | ReloadRequested
-    | PlacementXChanged String
-    | PlacementYChanged String
-    | PlacementThetaChanged String
-    | TightPicked Sample
-    | SpinToggled Bool
-    | Spun Float
+    | PlanLoaded (List ( Float, Float ))
     | LastPointRemoved
-    | PlanCleared
-    | GibbsPlanLoaded
-    | JudgeRequested
-    | WorstShown Sample
-    | AttemptReloaded Game.Attempt
+    | SearchRequested
+    | ReplayRequested
+    | Ticked Float
 
 
 main : Program () Model Msg
@@ -118,142 +101,19 @@ main =
 
 init : () -> ( Model, Cmd Msg )
 init _ =
-    let
-        model =
-            { activeView = GameView
-            , forestCamera = { azimuthDegrees = -90, elevationDegrees = 55, distance = 5.5 }
-            , trees = []
-            , placement = { x = 0, y = 0.42, theta = 0 }
-            , margin = Nothing
-            , isMarginPending = False
-            , isSpinning = False
-            , plan = []
-            , judgement = Nothing
-            , isJudging = False
-            , scoreboard = []
-            , samples = []
-            , tight = []
-            , outline = []
-            , entities = []
-            , camera = { azimuthDegrees = -60, elevationDegrees = 25, distance = 9 }
-            , isDragging = False
-            , dragTravel = 0
-            , showEscaping = False
-            , waypointsText = ""
-            , positions = 24
-            , angles = 120
-            , status = "Chargement…"
-            }
-    in
-    ( model
-    , Cmd.batch
-        [ callBackend { cmd = "forest_outline", payload = Encode.object [] }
-        , callBackend { cmd = "gibbs_tight", payload = Encode.object [ ( "count", Encode.int tightCount ) ] }
-        , requestCloud model
-        ]
+    ( { activeView = SimulationView
+      , camera = { azimuthDegrees = -90, elevationDegrees = 55, distance = 5.5 }
+      , outline = []
+      , trees = []
+      , plan = Forest.gibbsWaypoints
+      , placement = drawingPlacement
+      , replay = Idle
+      , isDragging = False
+      , dragTravel = 0
+      , error = Nothing
+      }
+    , callBackend { cmd = "forest_outline", payload = Encode.object [] }
     )
-
-
-
--- PATHS
-
-
-{-| The path shown and measured in the current tab: the drawn plan in the
-game, the typed path (Gibbs' when blank) elsewhere.
--}
-activeWaypoints : Model -> List ( Float, Float )
-activeWaypoints model =
-    case model.activeView of
-        GameView ->
-            model.plan
-
-        _ ->
-            typedWaypoints model
-
-
-typedWaypoints : Model -> List ( Float, Float )
-typedWaypoints model =
-    case Cloud.parseWaypoints model.waypointsText of
-        Just [] ->
-            Forest.gibbsWaypoints
-
-        Just waypoints ->
-            waypoints
-
-        Nothing ->
-            Forest.gibbsWaypoints
-
-
-encodeWaypoints : List ( Float, Float ) -> Encode.Value
-encodeWaypoints waypoints =
-    if List.isEmpty waypoints then
-        Encode.null
-
-    else
-        Encode.list (\( x, y ) -> Encode.list Encode.float [ x, y ]) waypoints
-
-
-
--- BACKEND REQUESTS
-
-
-requestCloud : Model -> Cmd Msg
-requestCloud model =
-    case Cloud.parseWaypoints model.waypointsText of
-        Just waypoints ->
-            callBackend
-                { cmd = "placement_cloud"
-                , payload =
-                    Encode.object
-                        [ ( "waypoints", encodeWaypoints waypoints )
-                        , ( "positions", Encode.int model.positions )
-                        , ( "angles", Encode.int model.angles )
-                        ]
-                }
-
-        Nothing ->
-            Cmd.none
-
-
-{-| Asks for the escape margin of the current placement; skipped while the
-game plan is empty (nothing to measure yet).
--}
-requestMargin : Model -> ( Model, Cmd Msg )
-requestMargin model =
-    let
-        waypoints =
-            activeWaypoints model
-    in
-    if List.isEmpty waypoints then
-        ( { model | margin = Nothing }, Cmd.none )
-
-    else if model.isMarginPending then
-        ( model, Cmd.none )
-
-    else
-        ( { model | isMarginPending = True }
-        , callBackend
-            { cmd = "escape_margin"
-            , payload =
-                Encode.object
-                    [ ( "waypoints", encodeWaypoints waypoints )
-                    , ( "x", Encode.float model.placement.x )
-                    , ( "y", Encode.float model.placement.y )
-                    , ( "theta", Encode.float model.placement.theta )
-                    ]
-            }
-        )
-
-
-requestJudgement : Model -> ( Model, Cmd Msg )
-requestJudgement model =
-    if List.isEmpty model.plan then
-        ( model, Cmd.none )
-
-    else
-        ( { model | isJudging = True }
-        , callBackend { cmd = "judge_path", payload = Encode.object [ ( "waypoints", encodeWaypoints model.plan ) ] }
-        )
 
 
 
@@ -264,7 +124,10 @@ update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
         GotReply value ->
-            applyReply value model
+            ( applyReply value model, Cmd.none )
+
+        ViewSelected activeView ->
+            ( { model | activeView = activeView }, Cmd.none )
 
         DragStarted ->
             ( { model | isDragging = True, dragTravel = 0 }, Cmd.none )
@@ -273,90 +136,83 @@ update msg model =
             ( { model | isDragging = False }, Cmd.none )
 
         Dragged movementX movementY ->
-            ( updateCamera (orbit movementX movementY) { model | dragTravel = model.dragTravel + abs movementX + abs movementY }
+            ( { model
+                | camera = orbit movementX movementY model.camera
+                , dragTravel = model.dragTravel + abs movementX + abs movementY
+              }
             , Cmd.none
             )
 
         Zoomed deltaY ->
-            ( updateCamera (zoom deltaY) model, Cmd.none )
+            ( { model | camera = zoom deltaY model.camera }, Cmd.none )
 
         ViewportClicked offsetX offsetY ->
-            if model.activeView == GameView && model.dragTravel < clickTolerance then
-                addPlanPoint offsetX offsetY model
+            if model.dragTravel < clickTolerance && model.replay /= Searching then
+                ( addPlanPoint offsetX offsetY model, Cmd.none )
 
             else
                 ( model, Cmd.none )
 
-        ViewSelected activeView ->
-            requestMargin { model | activeView = activeView, margin = Nothing, isSpinning = False }
-
-        EscapingToggled isShown ->
-            ( rebuild { model | showEscaping = isShown }, Cmd.none )
-
-        WaypointsChanged textValue ->
-            ( { model | waypointsText = textValue }, Cmd.none )
-
-        PositionsChanged textValue ->
-            ( { model | positions = String.toInt textValue |> Maybe.withDefault model.positions }, Cmd.none )
-
-        AnglesChanged textValue ->
-            ( { model | angles = String.toInt textValue |> Maybe.withDefault model.angles }, Cmd.none )
-
-        ReloadRequested ->
-            case Cloud.parseWaypoints model.waypointsText of
-                Just _ ->
-                    let
-                        ( measured, marginCmd ) =
-                            requestMargin { model | status = "Calcul…" }
-                    in
-                    ( measured, Cmd.batch [ requestCloud model, marginCmd ] )
-
-                Nothing ->
-                    ( { model | status = "Chemin illisible : format x,y;x,y" }, Cmd.none )
-
-        PlacementXChanged textValue ->
-            withFloat textValue (\value placement -> { placement | x = value }) model
-
-        PlacementYChanged textValue ->
-            withFloat textValue (\value placement -> { placement | y = value }) model
-
-        PlacementThetaChanged textValue ->
-            withFloat textValue (\value placement -> { placement | theta = value }) model
-
-        TightPicked sample ->
-            movePlacement (\_ -> { x = sample.x, y = sample.y, theta = sample.theta }) { model | isSpinning = False }
-
-        SpinToggled isSpinning ->
-            ( { model | isSpinning = isSpinning }, Cmd.none )
-
-        Spun milliseconds ->
-            movePlacement
-                (\placement -> { placement | theta = wrapTurn (placement.theta + milliseconds * spinSpeed) })
-                model
+        PlanLoaded plan ->
+            ( changePlan plan model, Cmd.none )
 
         LastPointRemoved ->
-            changePlan (List.take (List.length model.plan - 1) model.plan) model
+            ( changePlan (List.take (List.length model.plan - 1) model.plan) model, Cmd.none )
 
-        PlanCleared ->
-            changePlan [] model
+        SearchRequested ->
+            if List.isEmpty model.plan then
+                ( model, Cmd.none )
 
-        GibbsPlanLoaded ->
-            changePlan Forest.gibbsWaypoints model
+            else
+                ( { model | replay = Searching, error = Nothing }
+                , callBackend
+                    { cmd = "fit_search"
+                    , payload = Encode.object [ ( "waypoints", Encode.list encodePoint model.plan ) ]
+                    }
+                )
 
-        JudgeRequested ->
-            requestJudgement model
+        ReplayRequested ->
+            case model.replay of
+                Playing playing ->
+                    ( showFrame { model | replay = Playing { playing | elapsed = 0 } }, Cmd.none )
 
-        WorstShown sample ->
-            movePlacement (\_ -> { x = sample.x, y = sample.y, theta = sample.theta }) { model | isSpinning = False }
+                _ ->
+                    ( model, Cmd.none )
 
-        AttemptReloaded attempt ->
-            changePlan attempt.plan model
-                |> Tuple.mapFirst (\reloaded -> { reloaded | judgement = Just attempt.judgement })
+        Ticked milliseconds ->
+            case model.replay of
+                Playing playing ->
+                    ( showFrame { model | replay = Playing { playing | elapsed = playing.elapsed + milliseconds } }, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
 
 
-{-| Turns a click on the forest view into a plan point, seen from the hiker.
+{-| A new plan cancels the last search: the hiker goes back to the drawing spot.
 -}
-addPlanPoint : Float -> Float -> Model -> ( Model, Cmd Msg )
+changePlan : List ( Float, Float ) -> Model -> Model
+changePlan plan model =
+    { model | plan = plan, placement = drawingPlacement, replay = Idle }
+
+
+showFrame : Model -> Model
+showFrame model =
+    case model.replay of
+        Playing { search, elapsed } ->
+            case Simulation.frameAt elapsed search of
+                Just shown ->
+                    { model | placement = shown.placement }
+
+                Nothing ->
+                    model
+
+        _ ->
+            model
+
+
+{-| Turns a click on the forest into a plan point, seen from the hiker.
+-}
+addPlanPoint : Float -> Float -> Model -> Model
 addPlanPoint offsetX offsetY model =
     let
         screen =
@@ -365,76 +221,24 @@ addPlanPoint offsetX offsetY model =
                 (Point2d.pixels (toFloat viewportSize.width) 0)
 
         ray =
-            Camera3d.ray (ForestScene.camera model.forestCamera) screen (Point2d.pixels offsetX offsetY)
+            Camera3d.ray (ForestScene.camera model.camera) screen (Point2d.pixels offsetX offsetY)
     in
     case Axis3d.intersectionWithPlane Plane3d.xy ray of
         Just groundPoint ->
             let
                 { x, y } =
                     Point3d.toRecord Length.inMeters groundPoint
+
+                drawn =
+                    changePlan model.plan model
             in
-            changePlan (model.plan ++ [ Forest.toPathFrame model.placement ( x, y ) ]) model
+            changePlan (model.plan ++ [ Forest.toPathFrame drawn.placement ( x, y ) ]) drawn
 
         Nothing ->
-            ( model, Cmd.none )
+            model
 
 
-changePlan : List ( Float, Float ) -> Model -> ( Model, Cmd Msg )
-changePlan plan model =
-    requestMargin { model | plan = plan, judgement = Nothing, margin = Nothing, isMarginPending = False }
-
-
-movePlacement : (Forest.Placement -> Forest.Placement) -> Model -> ( Model, Cmd Msg )
-movePlacement change model =
-    requestMargin { model | placement = change model.placement }
-
-
-withFloat : String -> (Float -> Forest.Placement -> Forest.Placement) -> Model -> ( Model, Cmd Msg )
-withFloat textValue change model =
-    case String.toFloat textValue of
-        Just value ->
-            movePlacement (change value) model
-
-        Nothing ->
-            ( model, Cmd.none )
-
-
-rebuild : Model -> Model
-rebuild model =
-    { model
-        | entities =
-            Scene.build
-                { samples = model.samples
-                , tight = model.tight
-                , outline = model.outline
-                , showEscaping = model.showEscaping
-                }
-    }
-
-
-{-| Radians per millisecond of the automatic rotation: one turn in 20 s.
--}
-spinSpeed : Float
-spinSpeed =
-    2 * pi / 20000
-
-
-wrapTurn : Float -> Float
-wrapTurn angle =
-    angle - 2 * pi * toFloat (floor (angle / (2 * pi)))
-
-
-updateCamera : (Scene.Camera -> Scene.Camera) -> Model -> Model
-updateCamera change model =
-    case model.activeView of
-        PlacementView ->
-            { model | camera = change model.camera }
-
-        _ ->
-            { model | forestCamera = change model.forestCamera }
-
-
-orbit : Float -> Float -> Scene.Camera -> Scene.Camera
+orbit : Float -> Float -> ForestScene.Camera -> ForestScene.Camera
 orbit movementX movementY camera =
     { camera
         | azimuthDegrees = camera.azimuthDegrees - movementX * 0.4
@@ -442,9 +246,14 @@ orbit movementX movementY camera =
     }
 
 
-zoom : Float -> Scene.Camera -> Scene.Camera
+zoom : Float -> ForestScene.Camera -> ForestScene.Camera
 zoom deltaY camera =
     { camera | distance = clamp 2 30 (camera.distance * (1 + deltaY * 0.001)) }
+
+
+encodePoint : ( Float, Float ) -> Encode.Value
+encodePoint ( x, y ) =
+    Encode.list Encode.float [ x, y ]
 
 
 
@@ -453,54 +262,24 @@ zoom deltaY camera =
 
 type Reply
     = Outline (List ( Float, Float ))
-    | Tight (List Sample)
-    | CloudSamples (List Sample)
-    | Margin Float
-    | Judged Game.Judgement
+    | SearchDone Simulation.Search
     | Failure String
 
 
-applyReply : Decode.Value -> Model -> ( Model, Cmd Msg )
+applyReply : Decode.Value -> Model -> Model
 applyReply value model =
     case Decode.decodeValue replyDecoder value of
         Ok (Outline outline) ->
-            ( rebuild { model | outline = outline, trees = Forest.treePositions outline }, Cmd.none )
+            { model | outline = outline, trees = Forest.treePositions outline }
 
-        Ok (Tight tight) ->
-            ( rebuild { model | tight = tight }, Cmd.none )
-
-        Ok (CloudSamples samples) ->
-            ( rebuild { model | samples = samples, status = summary samples }, Cmd.none )
-
-        Ok (Margin margin) ->
-            ( { model | margin = Just margin, isMarginPending = False }, Cmd.none )
-
-        Ok (Judged judgement) ->
-            ( { model
-                | judgement = Just judgement
-                , isJudging = False
-                , scoreboard = Game.recordAttempt { plan = model.plan, judgement = judgement } model.scoreboard
-              }
-            , Cmd.none
-            )
+        Ok (SearchDone search) ->
+            showFrame { model | replay = Playing { search = search, elapsed = 0 } }
 
         Ok (Failure error) ->
-            ( { model | status = "Erreur : " ++ error, isMarginPending = False, isJudging = False }, Cmd.none )
+            { model | error = Just error, replay = Idle }
 
         Err error ->
-            ( { model | status = "Réponse illisible : " ++ Decode.errorToString error }, Cmd.none )
-
-
-summary : List Sample -> String
-summary samples =
-    let
-        trappedCount =
-            List.length (List.filter (\sample -> sample.margin < 0) samples)
-    in
-    String.fromInt (List.length samples)
-        ++ " placements\n"
-        ++ String.fromInt trappedCount
-        ++ " où le chemin reste piégé"
+            { model | error = Just (Decode.errorToString error), replay = Idle }
 
 
 replyDecoder : Decoder Reply
@@ -518,25 +297,12 @@ replyDecoder =
 
 successDecoder : String -> Decoder Reply
 successDecoder cmd =
-    let
-        data =
-            Decode.field "data"
-    in
     case cmd of
         "forest_outline" ->
-            Decode.map Outline (data (Decode.list vertexDecoder))
+            Decode.map Outline (Decode.field "data" (Decode.list vertexDecoder))
 
-        "gibbs_tight" ->
-            Decode.map Tight (data (Decode.list Cloud.sampleDecoder))
-
-        "placement_cloud" ->
-            Decode.map CloudSamples (data (Decode.list Cloud.sampleDecoder))
-
-        "escape_margin" ->
-            Decode.map Margin (data Decode.float)
-
-        "judge_path" ->
-            Decode.map Judged (data Game.judgementDecoder)
+        "fit_search" ->
+            Decode.map SearchDone (Decode.field "data" Simulation.searchDecoder)
 
         unknown ->
             Decode.fail ("commande inconnue " ++ unknown)
@@ -555,11 +321,16 @@ subscriptions : Model -> Sub Msg
 subscriptions model =
     Sub.batch
         [ backendReply GotReply
-        , if model.isSpinning && model.activeView /= PlacementView then
-            Browser.Events.onAnimationFrameDelta Spun
+        , case model.replay of
+            Playing { search, elapsed } ->
+                if Simulation.isOver elapsed search then
+                    Sub.none
 
-          else
-            Sub.none
+                else
+                    Browser.Events.onAnimationFrameDelta Ticked
+
+            _ ->
+                Sub.none
         , if model.isDragging then
             Sub.batch
                 [ Browser.Events.onMouseMove
@@ -587,47 +358,8 @@ view model =
             ExplainView ->
                 Explain.view model.outline
 
-            _ ->
-                viewWorkspace model
-        ]
-
-
-viewWorkspace : Model -> Html Msg
-viewWorkspace model =
-    div [ Attributes.class "layout" ]
-        [ case model.activeView of
-            PlacementView ->
-                viewPlacementPanel model
-
-            GameView ->
-                viewGamePanel model
-
-            _ ->
-                viewExplorePanel model
-        , div
-            [ Attributes.classList [ ( "viewport", True ), ( "drawing", model.activeView == GameView ) ]
-            , Events.onMouseDown DragStarted
-            , Events.on "click"
-                (Decode.map2 ViewportClicked
-                    (Decode.field "offsetX" Decode.float)
-                    (Decode.field "offsetY" Decode.float)
-                )
-            , Events.preventDefaultOn "wheel"
-                (Decode.map (\deltaY -> ( Zoomed deltaY, True )) (Decode.field "deltaY" Decode.float))
-            ]
-            [ case model.activeView of
-                PlacementView ->
-                    Scene.view viewportSize model.camera model.entities
-
-                _ ->
-                    ForestScene.view viewportSize
-                        model.forestCamera
-                        { outline = model.outline
-                        , trees = model.trees
-                        , placement = model.placement
-                        , waypoints = activeWaypoints model
-                        }
-            ]
+            SimulationView ->
+                viewSimulation model
         ]
 
 
@@ -643,224 +375,133 @@ viewTabs activeView =
     in
     div [ Attributes.class "tabs" ]
         [ tab ExplainView "Comprendre le problème"
-        , tab GameView "Jeu : battre Gibbs"
-        , tab ExploreView "Explorer un chemin"
-        , tab PlacementView "Espace des placements (x, y, θ)"
+        , tab SimulationView "Simulation : le fil rentre-t-il ?"
+        ]
+
+
+viewSimulation : Model -> Html Msg
+viewSimulation model =
+    div [ Attributes.class "layout" ]
+        [ div [ Attributes.class "panel" ] (viewPlanSection model ++ viewSearchSection model)
+        , div
+            [ Attributes.class "viewport drawing"
+            , Events.onMouseDown DragStarted
+            , Events.on "click"
+                (Decode.map2 ViewportClicked
+                    (Decode.field "offsetX" Decode.float)
+                    (Decode.field "offsetY" Decode.float)
+                )
+            , Events.preventDefaultOn "wheel"
+                (Decode.map (\deltaY -> ( Zoomed deltaY, True )) (Decode.field "deltaY" Decode.float))
+            ]
+            [ ForestScene.view viewportSize
+                model.camera
+                { outline = model.outline
+                , trees = model.trees
+                , placement = model.placement
+                , waypoints = model.plan
+                }
+            ]
+        ]
+
+
+viewPlanSection : Model -> List (Html Msg)
+viewPlanSection model =
+    [ h3 [] [ text "1. Ton plan de marche" ]
+    , p [] [ text "Clique dans la forêt : chaque clic ajoute un point au plan, vu depuis le randonneur (boule rouge). Glisser fait tourner la vue, la molette zoome." ]
+    , button [ Events.onClick (PlanLoaded Forest.gibbsWaypoints) ] [ text "Plan de Gibbs (longueur 2)" ]
+    , button [ Attributes.class "secondary", Events.onClick (PlanLoaded straightWaypoints) ] [ text "Tout droit 2,5" ]
+    , button [ Attributes.class "secondary", Events.onClick LastPointRemoved, Attributes.disabled (List.isEmpty model.plan) ] [ text "Retirer le dernier point" ]
+    , button [ Attributes.class "secondary", Events.onClick (PlanLoaded []) ] [ text "Effacer" ]
+    , p [] [ text ("Longueur du plan : " ++ rounded (Forest.pathLength model.plan)) ]
+    , p [ Attributes.class "legend" ] [ text "Orange : chemin dans la forêt. Vert : après la sortie. Tout orange : le randonneur ne sort jamais." ]
+    ]
+
+
+viewSearchSection : Model -> List (Html Msg)
+viewSearchSection model =
+    [ h3 [] [ text "2. L'ordinateur cherche à le faire rentrer" ]
+    , p [] [ text "Il pose ton plan comme un fil de fer rigide, à toutes les positions et dans toutes les directions, et cherche une pose où il tient entièrement dans la forêt." ]
+    , button
+        [ Events.onClick SearchRequested
+        , Attributes.disabled (List.isEmpty model.plan || model.replay == Searching)
+        ]
+        [ text "Lancer la recherche" ]
+    ]
+        ++ viewReplay model
+        ++ (model.error |> Maybe.map (\error -> [ p [ Attributes.class "error" ] [ text ("Erreur : " ++ error) ] ]) |> Maybe.withDefault [])
+
+
+viewReplay : Model -> List (Html Msg)
+viewReplay model =
+    case model.replay of
+        Idle ->
+            []
+
+        Searching ->
+            [ p [] [ text "Calcul…" ] ]
+
+        Playing { search, elapsed } ->
+            let
+                current =
+                    Simulation.frameAt elapsed search
+            in
+            if Simulation.isOver elapsed search then
+                [ viewVerdict search
+                , button [ Attributes.class "secondary", Events.onClick ReplayRequested ] [ text "Rejouer la recherche" ]
+                ]
+
+            else
+                current
+                    |> Maybe.map (\shown -> [ p [] [ text (phaseCaption shown.phase) ], p [] [ text (marginCaption shown.margin) ] ])
+                    |> Maybe.withDefault []
+
+
+phaseCaption : Phase -> String
+phaseCaption phase =
+    case phase of
+        Scan ->
+            "Étape 1/2 : essai de poses dans toute la forêt…"
+
+        Refine ->
+            "Étape 2/2 : la pose la plus serrée est poussée plus profond…"
+
+
+marginCaption : Float -> String
+marginCaption margin =
+    if margin < 0 then
+        "Marge " ++ rounded margin ++ " : le fil est entièrement dedans."
+
+    else
+        "Marge +" ++ rounded margin ++ " : le fil dépasse encore de la forêt."
+
+
+viewVerdict : Simulation.Search -> Html Msg
+viewVerdict search =
+    let
+        ( headline, detail ) =
+            case Simulation.verdict search of
+                Fits ->
+                    ( "Le fil rentre : plan raté."
+                    , "Si le randonneur part de cette pose, il marche tout le plan sans jamais sortir. Il faut un plan qui ne tienne nulle part."
+                    )
+
+                NeverFits ->
+                    ( "Le fil ne rentre nulle part : plan sûr."
+                    , "Au mieux, il touche la lisière. Longueur " ++ rounded search.length ++ " : pas plus court que Gibbs (2)."
+                    )
+
+                BeatsGibbs ->
+                    ( "Plan sûr et plus court que 2 !"
+                    , "Aucune pose trouvée ne le fait rentrer. Ce serait une découverte : vérifie avec un calcul plus fin avant d'y croire."
+                    )
+    in
+    div [ Attributes.class "verdict" ]
+        [ p [] [ strong [] [ text headline ] ]
+        , p [] [ text detail ]
         ]
 
 
 rounded : Float -> String
 rounded value =
     String.fromFloat (toFloat (round (value * 1000)) / 1000)
-
-
-viewGamePanel : Model -> Html Msg
-viewGamePanel model =
-    let
-        length =
-            Forest.pathLength model.plan
-    in
-    div [ Attributes.class "panel" ]
-        [ Html.h3 [] [ text "Jeu : battre Gibbs" ]
-        , p [ Attributes.class "rules" ]
-            [ text "Le randonneur (boule rouge) est perdu : il ne sait ni où il est dans la forêt, ni dans quelle direction il regarde. Il suivra ton plan à l'aveugle." ]
-        , p [ Attributes.class "rules" ]
-            [ text "Clique dans la forêt pour tracer son plan, point par point, depuis la boule rouge. Le plan doit le faire sortir dans toutes les situations possibles. Gibbs y arrive avec un plan de longueur 2 : fais plus court !" ]
-        , div [ Attributes.class "length" ]
-            [ text ("Longueur de ton plan : " ++ rounded length ++ "  (Gibbs : 2)") ]
-        , div [ Attributes.class "tight-buttons" ]
-            [ button [ Attributes.class "secondary", Events.onClick LastPointRemoved ] [ text "Annuler le point" ]
-            , button [ Attributes.class "secondary", Events.onClick PlanCleared ] [ text "Tout effacer" ]
-            ]
-        , button [ Attributes.class "secondary", Events.onClick GibbsPlanLoaded ] [ text "Voir le plan de Gibbs" ]
-        , button
-            [ Events.onClick JudgeRequested, Attributes.disabled (List.isEmpty model.plan || model.isJudging) ]
-            [ text
-                (if model.isJudging then
-                    "Vérification…"
-
-                 else
-                    "Vérifier dans toutes les situations"
-                )
-            ]
-        , viewJudgement model.judgement
-        , viewHereAndNow model
-        , viewScoreboard model.scoreboard
-        ]
-
-
-viewJudgement : Maybe Game.Judgement -> Html Msg
-viewJudgement maybeJudgement =
-    case maybeJudgement of
-        Nothing ->
-            text ""
-
-        Just judgement ->
-            case judgement.worst of
-                Just worst ->
-                    div [ Attributes.class "verdict lost" ]
-                        [ div []
-                            [ text
-                                ("✘ Piégé dans "
-                                    ++ String.fromInt judgement.trappedCount
-                                    ++ " situations sur "
-                                    ++ String.fromInt judgement.placementCount
-                                    ++ "."
-                                )
-                            ]
-                        , button [ Attributes.class "secondary", Events.onClick (WorstShown worst) ]
-                            [ text "Montrer la pire situation" ]
-                        ]
-
-                Nothing ->
-                    div [ Attributes.class "verdict won" ]
-                        [ text
-                            ("✔ Sort dans les "
-                                ++ String.fromInt judgement.placementCount
-                                ++ " situations testées, longueur "
-                                ++ rounded judgement.length
-                                ++ ". "
-                                ++ (if Game.beatsGibbs judgement then
-                                        "Plus court que Gibbs ! À confirmer sur une grille plus fine."
-
-                                    else
-                                        "Mais Gibbs fait aussi bien ou mieux (2)."
-                                   )
-                            )
-                        ]
-
-
-viewHereAndNow : Model -> Html Msg
-viewHereAndNow model =
-    div []
-        [ Html.label [ Attributes.style "flex-direction" "row", Attributes.style "gap" "6px" ]
-            [ input [ Attributes.type_ "checkbox", Attributes.checked model.isSpinning, Events.onCheck SpinToggled ] []
-            , text "Faire tourner le randonneur"
-            ]
-        , div [ Attributes.class "status" ] [ text ("Ici : " ++ verdict model.margin) ]
-        ]
-
-
-viewScoreboard : List Game.Attempt -> Html Msg
-viewScoreboard board =
-    if List.isEmpty board then
-        text ""
-
-    else
-        div [ Attributes.class "scoreboard" ]
-            (div [ Attributes.class "status" ] [ text "Tes essais (clic : recharger)" ]
-                :: List.map viewAttempt board
-            )
-
-
-viewAttempt : Game.Attempt -> Html Msg
-viewAttempt attempt =
-    let
-        outcome =
-            if attempt.judgement.trappedCount == 0 then
-                "✔"
-
-            else
-                "✘ " ++ String.fromInt attempt.judgement.trappedCount
-    in
-    button [ Attributes.class "secondary attempt", Events.onClick (AttemptReloaded attempt) ]
-        [ text (outcome ++ "  longueur " ++ rounded attempt.judgement.length) ]
-
-
-viewExplorePanel : Model -> Html Msg
-viewExplorePanel model =
-    let
-        slider caption onChange ( low, high ) value =
-            label []
-                [ text (caption ++ " : " ++ rounded value)
-                , input
-                    [ Attributes.type_ "range"
-                    , Attributes.min (String.fromFloat low)
-                    , Attributes.max (String.fromFloat high)
-                    , Attributes.step "0.005"
-                    , Attributes.value (String.fromFloat value)
-                    , Events.onInput onChange
-                    ]
-                    []
-                ]
-
-        tightButton index sample =
-            button [ Attributes.class "secondary", Events.onClick (TightPicked sample) ]
-                [ text ("Serré n°" ++ String.fromInt (index + 1)) ]
-    in
-    div [ Attributes.class "panel" ]
-        [ Html.h3 [] [ text "Explorer un chemin" ]
-        , label []
-            [ text "Chemin (x,y;x,y) — vide : Gibbs, longueur 2"
-            , input [ Attributes.type_ "text", Attributes.value model.waypointsText, Events.onInput WaypointsChanged ] []
-            ]
-        , button [ Events.onClick ReloadRequested ] [ text "Appliquer" ]
-        , slider "Départ x" PlacementXChanged ( -0.5, 0.5 ) model.placement.x
-        , slider "Départ y" PlacementYChanged ( 0, 2.84 ) model.placement.y
-        , slider "Orientation θ" PlacementThetaChanged ( 0, 2 * pi ) model.placement.theta
-        , Html.label [ Attributes.style "flex-direction" "row", Attributes.style "gap" "6px" ]
-            [ input [ Attributes.type_ "checkbox", Attributes.checked model.isSpinning, Events.onCheck SpinToggled ] []
-            , text "Faire tourner le randonneur"
-            ]
-        , div [ Attributes.class "status" ] [ text "Placements où Gibbs sort de justesse :" ]
-        , div [ Attributes.class "tight-buttons" ] (List.indexedMap tightButton (List.take 6 model.tight))
-        , div [ Attributes.class "verdict" ] [ text (verdict model.margin) ]
-        , div [ Attributes.class "status" ]
-            [ text "Orange : dans la forêt · vert : sorti\nPoint rouge : départ du randonneur\nGlisser : tourner · molette : zoom" ]
-        ]
-
-
-verdict : Maybe Float -> String
-verdict margin =
-    case margin of
-        Nothing ->
-            "…"
-
-        Just value ->
-            if value >= 0 then
-                "il sort ✔ (dépasse le bord de " ++ rounded value ++ ")"
-
-            else
-                "piégé ✘ (reste à " ++ rounded -value ++ " du bord)"
-
-
-viewPlacementPanel : Model -> Html Msg
-viewPlacementPanel model =
-    div [ Attributes.class "panel" ]
-        [ Html.h3 [] [ text "Espace des placements" ]
-        , label []
-            [ text "Chemin (x,y;x,y) — vide : Gibbs"
-            , input [ Attributes.type_ "text", Attributes.value model.waypointsText, Events.onInput WaypointsChanged ] []
-            ]
-        , label []
-            [ text "Subdivision des positions (≤ 60)"
-            , input [ Attributes.type_ "number", Attributes.value (String.fromInt model.positions), Events.onInput PositionsChanged ] []
-            ]
-        , label []
-            [ text "Nombre de rotations (≤ 720)"
-            , input [ Attributes.type_ "number", Attributes.value (String.fromInt model.angles), Events.onInput AnglesChanged ] []
-            ]
-        , button [ Events.onClick ReloadRequested ] [ text "Recalculer" ]
-        , Html.label [ Attributes.style "flex-direction" "row", Attributes.style "gap" "6px" ]
-            [ input [ Attributes.type_ "checkbox", Attributes.checked model.showEscaping, Events.onCheck EscapingToggled ] []
-            , text "Afficher les placements où il sort"
-            ]
-        , viewLegend
-        , div [ Attributes.class "status" ] [ text model.status ]
-        , div [ Attributes.class "status" ] [ text "Glisser : tourner · molette : zoom\nAxes : x, y du départ ; vertical : rotation θ" ]
-        ]
-
-
-viewLegend : Html Msg
-viewLegend =
-    let
-        entry color caption =
-            div [] [ span [ Attributes.class "swatch", Attributes.style "background" (Color.toCssString color) ] [], text caption ]
-    in
-    div [ Attributes.class "legend" ]
-        [ entry (Scene.classColor 0) "piégé, profond (> 0,3)"
-        , entry (Scene.classColor 3) "piégé, à peine"
-        , entry (Scene.classColor 4) "sort de justesse (< 0,02)"
-        , entry (Scene.classColor 7) "sort largement"
-        , entry (Color.rgb255 242 201 76) "placements serrés de Gibbs"
-        ]

@@ -1,4 +1,4 @@
-module ForestScene exposing (camera, view)
+module ForestScene exposing (Camera, WorldCoordinates, camera, view)
 
 {-| The 80-80-20 forest seen from above: ground, trees, the hiker and the
 path, orange while inside the forest and green once out.
@@ -15,15 +15,27 @@ import Html exposing (Html)
 import Length exposing (Meters)
 import Pixels
 import Point3d exposing (Point3d)
-import Scene
 import Scene3d exposing (Entity)
 import Scene3d.Material as Material
 import Sphere3d
 import Triangle3d
 
 
+type WorldCoordinates
+    = WorldCoordinates
+
+
+{-| Orbit around the forest, in degrees and meters.
+-}
+type alias Camera =
+    { azimuthDegrees : Float
+    , elevationDegrees : Float
+    , distance : Float
+    }
+
+
 type alias Entities =
-    List (Entity Scene.WorldCoordinates)
+    List (Entity WorldCoordinates)
 
 
 groundColor : Color
@@ -71,7 +83,7 @@ pathHeight =
     0.012
 
 
-at : Float -> ( Float, Float ) -> Point3d Meters Scene.WorldCoordinates
+at : Float -> ( Float, Float ) -> Point3d Meters WorldCoordinates
 at height ( x, y ) =
     Point3d.meters x y height
 
@@ -118,7 +130,7 @@ segments color points =
             )
 
 
-marker : Color -> Float -> ( Float, Float ) -> Entity Scene.WorldCoordinates
+marker : Color -> Float -> ( Float, Float ) -> Entity WorldCoordinates
 marker color radius position =
     Scene3d.sphere (Material.matte color) (Sphere3d.atPoint (at radius position) (Length.meters radius))
 
@@ -144,7 +156,7 @@ path outline placement waypoints =
         ++ [ marker hikerColor 0.04 ( placement.x, placement.y ) ]
 
 
-camera : Scene.Camera -> Camera3d.Camera3d Meters Scene.WorldCoordinates
+camera : Camera -> Camera3d.Camera3d Meters WorldCoordinates
 camera orbit =
     Camera3d.orbitZ
         { focalPoint = Point3d.meters 0 1.3 0
@@ -158,7 +170,7 @@ camera orbit =
 
 view :
     { width : Int, height : Int }
-    -> Scene.Camera
+    -> Camera
     -> { outline : List ( Float, Float ), trees : List ( Float, Float ), placement : Placement, waypoints : List ( Float, Float ) }
     -> Html msg
 view size orbit content =

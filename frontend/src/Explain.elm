@@ -89,11 +89,11 @@ research =
 tabsGuide : Html msg
 tabsGuide =
     section []
-        [ h2 [] [ text "Les autres onglets" ]
+        [ h2 [] [ text "L'onglet Simulation" ]
         , ul []
-            [ li [] [ strong [] [ text "Jeu : " ], text "dessine un fil plus court que 2 qui ne rentre nulle part. « Montrer la pire situation » montre où ton fil rentre." ]
-            , li [] [ strong [] [ text "Explorer un chemin : " ], text "pose un plan à la main (position, direction) et vois s'il sort." ]
-            , li [] [ strong [] [ text "Espace des placements : " ], text "chaque point (x, y, θ) est une façon de poser le fil ; rouge = il rentre (piégé), bleu = il sort." ]
+            [ li [] [ text "Dessine un plan en cliquant dans la forêt, ou charge celui de Gibbs ou une ligne droite." ]
+            , li [] [ text "L'ordinateur essaie de poser ce fil de fer entièrement dans la forêt : d'abord des poses partout, puis il pousse la plus serrée plus profond." ]
+            , li [] [ text "Si le fil finit tout orange, il rentre : plan raté. S'il touche toujours la lisière, plan sûr. Sûr et plus court que 2 : tu aurais battu Gibbs." ]
             ]
         ]
 
