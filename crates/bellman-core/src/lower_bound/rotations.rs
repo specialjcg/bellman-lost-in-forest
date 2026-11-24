@@ -75,6 +75,8 @@ pub struct RotationSolution {
     pub length: f64,
     /// Lower bound proved by the scaled dual multipliers.
     pub certified_bound: f64,
+    /// Non-negative dual multiplier of every used constraint, by index.
+    pub multipliers: Vec<(usize, f64)>,
 }
 
 /// Shortest path meeting `sequence` in order, each constraint fully listed.
@@ -124,6 +126,11 @@ pub fn solve_sequence(
             .sum(),
         certified_bound: certify(constraints, sequence, &used, multipliers, double_area),
         waypoints,
+        multipliers: used
+            .iter()
+            .zip(multipliers)
+            .map(|(&constraint, &multiplier)| (constraint, multiplier.max(0.0)))
+            .collect(),
     })
 }
 
@@ -253,7 +260,7 @@ impl Triplets {
 }
 
 /// Every way to merge the three contacts of `constraint` into `sequence`.
-fn insertions(sequence: &[Contact], constraint: usize) -> Vec<Vec<Contact>> {
+pub(super) fn insertions(sequence: &[Contact], constraint: usize) -> Vec<Vec<Contact>> {
     let mut merged = vec![sequence.to_vec()];
     for edge in 0..3 {
         merged = merged
@@ -302,10 +309,60 @@ pub struct RotationReport {
     pub rotations: Vec<f64>,
 }
 
+/// Children of the root: a path and its reverse have the same length, so
+/// edge 0 of the first constraint is met before its edge 2.
+pub(super) fn root_sequences(constraint: usize) -> Vec<Vec<Contact>> {
+    insertions(&[], constraint)
+        .into_iter()
+        .filter(|sequence| {
+            let position = |edge: usize| sequence.iter().position(|contact| contact.edge == edge);
+            position(0) < position(2)
+        })
+        .collect()
+}
+
+/// Node of the search tree, indexed by creation order (the root is 0).
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum SearchNode {
+    /// Still open when the search stopped.
+    Open,
+    /// Children are the insertions of `constraint`, in [`insertions`] order
+    /// (filtered by [`root_sequences`] at the root).
+    Branch {
+        constraint: usize,
+        children: Vec<usize>,
+    },
+    Leaf {
+        multipliers: Vec<(usize, f64)>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct RotationTree {
+    pub(super) constraints: Vec<RotationConstraint>,
+    pub(super) nodes: Vec<SearchNode>,
+}
+
+impl RotationTree {
+    fn add_open(&mut self) -> usize {
+        self.nodes.push(SearchNode::Open);
+        self.nodes.len() - 1
+    }
+
+    fn close(&mut self, node: Node) {
+        self.nodes[node.id] = SearchNode::Leaf {
+            multipliers: node.multipliers,
+        };
+    }
+}
+
 struct Node {
+    id: usize,
     bound: f64,
     sequence: Vec<Contact>,
     waypoints: Vec<Point>,
+    /// Multipliers proving `bound`, possibly inherited from an ancestor.
+    multipliers: Vec<(usize, f64)>,
 }
 
 impl PartialEq for Node {
@@ -341,28 +398,47 @@ pub fn search_rotations(
     forest: &Triangle,
     limits: RotationLimits,
 ) -> Result<RotationReport, OrderedError> {
+    run_search(
+        forest,
+        &|rotation| RotationConstraint::new(forest, rotation),
+        limits,
+    )
+    .map(|(report, _)| report)
+}
+
+/// [`search_rotations`] with constraints built by `constraint_at`, also
+/// returning the search tree.
+pub(super) fn run_search(
+    forest: &Triangle,
+    constraint_at: &dyn Fn(f64) -> RotationConstraint,
+    limits: RotationLimits,
+) -> Result<(RotationReport, RotationTree), OrderedError> {
     let double_area = double_area(forest);
-    let mut constraints = vec![RotationConstraint::new(forest, 0.0)];
+    let mut tree = RotationTree {
+        constraints: vec![constraint_at(0.0)],
+        nodes: vec![SearchNode::Open],
+    };
     let mut open = BinaryHeap::new();
     let mut nodes = 0;
     let mut closed_minimum = f64::INFINITY;
-    // A path and its reverse have the same length: keep edge 0 before edge 2.
-    let root_children: Vec<Vec<Contact>> = insertions(&[], 0)
-        .into_iter()
-        .filter(|sequence| {
-            let position = |edge: usize| sequence.iter().position(|contact| contact.edge == edge);
-            position(0) < position(2)
-        })
-        .collect();
-    for sequence in root_children {
-        let solution = solve_sequence(&constraints, &sequence, double_area)?;
+    let mut root_children = Vec::new();
+    for sequence in root_sequences(0) {
+        let solution = solve_sequence(&tree.constraints, &sequence, double_area)?;
         nodes += 1;
+        let id = tree.add_open();
+        root_children.push(id);
         open.push(Node {
+            id,
             bound: solution.certified_bound,
             sequence,
             waypoints: solution.waypoints,
+            multipliers: solution.multipliers,
         });
     }
+    tree.nodes[0] = SearchNode::Branch {
+        constraint: 0,
+        children: root_children,
+    };
     let report = |outcome, bound, nodes, constraints: &[RotationConstraint]| RotationReport {
         outcome,
         bound,
@@ -374,12 +450,13 @@ pub fn search_rotations(
     };
     while let Some(node) = open.pop() {
         if node.bound >= limits.target {
-            return Ok(report(
-                RotationOutcome::Proved,
-                node.bound,
-                nodes,
-                &constraints,
-            ));
+            let bound = node.bound;
+            tree.close(node);
+            for remaining in open.drain() {
+                tree.close(remaining);
+            }
+            let report = report(RotationOutcome::Proved, bound, nodes, &tree.constraints);
+            return Ok((report, tree));
         }
         let first = node.waypoints[0];
         let relative: Vec<Point> = node.waypoints[1..]
@@ -388,12 +465,13 @@ pub fn search_rotations(
             .collect();
         let path = Polyline::from_origin(&relative).expect("solver waypoints are finite");
         if nodes >= limits.node_budget {
-            return Ok(report(
+            let report = report(
                 RotationOutcome::Exhausted(path),
                 node.bound,
                 nodes,
-                &constraints,
-            ));
+                &tree.constraints,
+            );
+            return Ok((report, tree));
         }
         let trapping: Vec<f64> = trapping_rotations(
             &path,
@@ -406,18 +484,19 @@ pub fn search_rotations(
         .map(|case| case.rotation)
         .collect();
         if trapping.is_empty() {
-            return Ok(report(
+            let report = report(
                 RotationOutcome::Escapes(path),
                 node.bound,
                 nodes,
-                &constraints,
-            ));
+                &tree.constraints,
+            );
+            return Ok((report, tree));
         }
-        let mut strongest: Option<(f64, Vec<Node>)> = None;
+        let mut strongest: Option<(f64, usize, Vec<Node>)> = None;
         for rotation in trapping {
-            constraints.push(RotationConstraint::new(forest, rotation));
-            let added = constraints.len() - 1;
-            let children = expand(&constraints, &node, added, double_area)?;
+            tree.constraints.push(constraint_at(rotation));
+            let added = tree.constraints.len() - 1;
+            let children = expand(&tree.constraints, &node, added, double_area)?;
             nodes += children.len();
             let weakest = children
                 .iter()
@@ -425,25 +504,37 @@ pub fn search_rotations(
                 .fold(f64::INFINITY, f64::min);
             if strongest
                 .as_ref()
-                .is_none_or(|(best_weakest, _)| weakest > *best_weakest)
+                .is_none_or(|(best_weakest, _, _)| weakest > *best_weakest)
             {
-                strongest = Some((weakest, children));
+                strongest = Some((weakest, added, children));
             }
         }
-        for child in strongest.map(|(_, children)| children).unwrap_or_default() {
+        let Some((_, constraint, children)) = strongest else {
+            continue;
+        };
+        let mut child_ids = Vec::with_capacity(children.len());
+        for mut child in children {
+            child.id = tree.add_open();
+            child_ids.push(child.id);
             if child.bound >= limits.target {
                 closed_minimum = closed_minimum.min(child.bound);
+                tree.close(child);
             } else {
                 open.push(child);
             }
         }
+        tree.nodes[node.id] = SearchNode::Branch {
+            constraint,
+            children: child_ids,
+        };
     }
-    Ok(report(
+    let report = report(
         RotationOutcome::Proved,
         closed_minimum,
         nodes,
-        &constraints,
-    ))
+        &tree.constraints,
+    );
+    Ok((report, tree))
 }
 
 /// Children of `node` with constraint `added` merged in every way.
@@ -457,11 +548,18 @@ fn expand(
         .into_par_iter()
         .map(|sequence| {
             let solution = solve_sequence(constraints, &sequence, double_area)?;
+            // A child only adds constraints: the parent multipliers still hold.
+            let (bound, multipliers) = if solution.certified_bound >= node.bound {
+                (solution.certified_bound, solution.multipliers)
+            } else {
+                (node.bound, node.multipliers.clone())
+            };
             Ok(Node {
-                // A child only adds constraints: never below its parent.
-                bound: solution.certified_bound.max(node.bound),
+                id: 0,
+                bound,
                 sequence,
                 waypoints: solution.waypoints,
+                multipliers,
             })
         })
         .collect()
