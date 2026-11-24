@@ -42,7 +42,7 @@
 | 0,9 | 274 | 0,8 s | 10 s |
 | 1,0 | 5 761 | 9 s | 70 s |
 | 1,1 | 22 282 | 38 s | 335 s (découpé : 180 s, 6 Go/fichier) |
-| 1,26 | 202 789 | 258 s | découpé en 52 parties, 2 en parallèle |
+| 1,26 | 202 789 | 258 s | découpé : 32 min (2 parties en parallèle), ≤ 7,5 Go/fichier |
 
 - `sorry` restant : `gibbs_conjecture` — le problème ouvert.
 
