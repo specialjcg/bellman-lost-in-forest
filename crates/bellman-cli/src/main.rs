@@ -8,8 +8,9 @@ use anyhow::{Context, Result, bail};
 use bellman_core::counterexample::{SearchConfig, search};
 use bellman_core::escape::{Placement, escapes, placement_grid};
 use bellman_core::geometry::{Point, Triangle};
-use bellman_core::lower_bound::exact::ExactForest;
+use bellman_core::lower_bound::exact::{ExactForest, rational_below};
 use bellman_core::lower_bound::proof::ProofLimits;
+use bellman_core::lower_bound::rotation_certificate;
 use bellman_core::lower_bound::rotations::{RotationLimits, RotationOutcome, search_rotations};
 use bellman_core::lower_bound::search::{SearchLimits, search_lower_bound};
 use bellman_core::path::Polyline;
@@ -39,6 +40,10 @@ enum Command {
         /// Trapping rotations tried per expansion (strong branching).
         #[arg(long, default_value_t = 1)]
         candidates: usize,
+        /// Build a rational certificate on a forest just inside the real one
+        /// and check it exactly.
+        #[arg(long)]
+        exact: bool,
     },
     /// Search a polyline of given length escaping every placement (exact worst case).
     Counterexample {
@@ -271,17 +276,43 @@ fn rotation_bound(limits: RotationLimits) -> Result<()> {
     Ok(())
 }
 
+/// Denominator of the exact target, rounded down from the requested one.
+const EXACT_TARGET_DENOMINATOR: i64 = 1_000_000;
+
+fn exact_rotation_bound(limits: RotationLimits) -> Result<()> {
+    let forest = ExactForest::below_gibbs();
+    let target = rational_below(limits.target, EXACT_TARGET_DENOMINATOR);
+    let certificate = rotation_certificate::build(&forest, limits)?;
+    println!(
+        "certificate nodes {} leaves {} rotations {}",
+        certificate.nodes.len(),
+        certificate.leaf_count(),
+        certificate.directions.len()
+    );
+    rotation_certificate::verify(&certificate, &forest, &target)?;
+    println!("exact bound {target} verified");
+    Ok(())
+}
+
 fn main() -> Result<()> {
     match Cli::parse().command {
         Command::RotationBound {
             target,
             node_budget,
             candidates,
-        } => rotation_bound(RotationLimits {
-            target,
-            node_budget,
-            candidates,
-        }),
+            exact,
+        } => {
+            let limits = RotationLimits {
+                target,
+                node_budget,
+                candidates,
+            };
+            if exact {
+                exact_rotation_bound(limits)
+            } else {
+                rotation_bound(limits)
+            }
+        }
         Command::Counterexample {
             segments,
             length,
