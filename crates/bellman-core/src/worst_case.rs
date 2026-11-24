@@ -120,6 +120,18 @@ fn interior_minimum(vertices: &[Point], edges: &[Edge], low: f64, high: f64) -> 
 /// forest are allowed); a non-positive margin is exact.
 #[must_use]
 pub fn worst_case(path: &Polyline, forest: &Triangle) -> WorstCase {
+    candidate_cases(path, forest)
+        .into_iter()
+        .min_by(|left, right| left.margin.total_cmp(&right.margin))
+        .unwrap_or(WorstCase {
+            rotation: 0.0,
+            margin: f64::INFINITY,
+        })
+}
+
+/// Margin at every breakpoint and at every interior minimum between them: the
+/// local minima over rotations are among these.
+fn candidate_cases(path: &Polyline, forest: &Triangle) -> Vec<WorstCase> {
     let vertices = path.vertices();
     let edges = edges(forest);
     let angles = breakpoints(vertices, &edges);
@@ -134,11 +146,34 @@ pub fn worst_case(path: &Polyline, forest: &Triangle) -> WorstCase {
             rotation,
             margin: margin_at(vertices, &edges, rotation),
         })
-        .min_by(|left, right| left.margin.total_cmp(&right.margin))
-        .unwrap_or(WorstCase {
-            rotation: 0.0,
-            margin: f64::INFINITY,
-        })
+        .collect()
+}
+
+/// Up to `count` most trapping rotations, pairwise at least `separation` apart,
+/// most trapped first.
+#[must_use]
+pub fn trapping_rotations(
+    path: &Polyline,
+    forest: &Triangle,
+    count: usize,
+    separation: f64,
+) -> Vec<WorstCase> {
+    let mut candidates = candidate_cases(path, forest);
+    candidates.sort_by(|left, right| left.margin.total_cmp(&right.margin));
+    let mut selected: Vec<WorstCase> = Vec::with_capacity(count);
+    for candidate in candidates {
+        if selected.len() == count {
+            break;
+        }
+        let far_from_selected = selected.iter().all(|chosen| {
+            let difference = (chosen.rotation - candidate.rotation).rem_euclid(TAU);
+            difference.min(TAU - difference) >= separation
+        });
+        if far_from_selected {
+            selected.push(candidate);
+        }
+    }
+    selected
 }
 
 #[cfg(test)]
@@ -228,5 +263,40 @@ mod tests {
         let turned = worst_case(&path(&rotated), &forest);
 
         assert!((original.margin - turned.margin).abs() < 1e-12);
+    }
+
+    fn angular_distance(first: f64, second: f64) -> f64 {
+        let difference = (first - second).rem_euclid(TAU);
+        difference.min(TAU - difference)
+    }
+
+    #[test]
+    fn most_trapping_rotation_is_the_worst_case() {
+        let forest = Triangle::gibbs_80_80_20();
+        let candidate = path(&[(0.7, 0.1), (0.9, 0.8), (0.2, 1.1)]);
+
+        let trapping = trapping_rotations(&candidate, &forest, 4, 0.1);
+
+        assert_eq!(trapping[0], worst_case(&candidate, &forest));
+    }
+
+    #[test]
+    fn trapping_rotations_are_sorted_and_separated() {
+        let forest = Triangle::gibbs_80_80_20();
+        let candidate = path(&[(0.7, 0.1), (0.9, 0.8), (0.2, 1.1)]);
+
+        let trapping = trapping_rotations(&candidate, &forest, 4, 0.1);
+
+        assert_eq!(trapping.len(), 4);
+        assert!(
+            trapping
+                .windows(2)
+                .all(|pair| pair[0].margin <= pair[1].margin)
+        );
+        for (index, first) in trapping.iter().enumerate() {
+            for second in &trapping[index + 1..] {
+                assert!(angular_distance(first.rotation, second.rotation) >= 0.1);
+            }
+        }
     }
 }

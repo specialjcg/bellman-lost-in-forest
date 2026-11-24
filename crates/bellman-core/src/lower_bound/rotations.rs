@@ -1,0 +1,551 @@
+//! Lower bounds from whole rotations instead of single placements.
+//!
+//! A path escapes every translation at rotation `θ` iff
+//! `Σ_i ℓ_i h(R₋θ n_i) ≥ 2·area` (see [`crate::worst_case`]). Each support value
+//! is reached at some point of the path, so an escaping path visits three
+//! contact points `q_{θ,i}` with `Σ_i ℓ_i (R₋θ n_i)·q_{θ,i} ≥ 2·area`. Fixing
+//! the order in which contacts are met, the shortest such path is a
+//! second-order cone program; branching over orders gives a lower bound.
+//!
+//! Translations cancel out (`Σ_i ℓ_i n_i = 0`), so the first contact is pinned
+//! at the origin. The dual is `max 2·area·Σ_r μ_r` with every suffix sum of the
+//! weighted contact vectors of norm at most one.
+
+use std::cmp::Ordering;
+use std::collections::BinaryHeap;
+
+use clarabel::algebra::CscMatrix;
+use clarabel::solver::{
+    DefaultSettings, DefaultSolver, IPSolver, NonnegativeConeT, SecondOrderConeT, SolverStatus,
+    SupportedConeT,
+};
+use rayon::prelude::*;
+
+use super::ordered::OrderedError;
+use crate::geometry::{Point, Triangle};
+use crate::path::Polyline;
+use crate::worst_case::trapping_rotations;
+
+/// Escape condition at one rotation: `Σ_i contacts[i]·q_i ≥ double_area`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RotationConstraint {
+    pub rotation: f64,
+    /// `ℓ_i R₋θ n_i`, one per forest edge.
+    pub contacts: [Point; 3],
+}
+
+impl RotationConstraint {
+    #[must_use]
+    pub fn new(forest: &Triangle, rotation: f64) -> Self {
+        let mut contacts = [Point::ORIGIN; 3];
+        for (contact, (length, (normal, _))) in contacts.iter_mut().zip(
+            forest
+                .side_lengths()
+                .into_iter()
+                .zip(forest.outward_edge_lines()),
+        ) {
+            *contact = normal.rotated(-rotation).scaled(length);
+        }
+        Self { rotation, contacts }
+    }
+}
+
+/// Twice the area of the forest, the right-hand side of every constraint.
+#[must_use]
+pub fn double_area(forest: &Triangle) -> f64 {
+    forest
+        .side_lengths()
+        .into_iter()
+        .zip(forest.outward_edge_lines())
+        .map(|(length, (normal, point_on_line))| length * normal.dot(point_on_line))
+        .sum()
+}
+
+/// Contact of edge `edge` of constraint `constraint`, as met along the path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Contact {
+    pub constraint: usize,
+    pub edge: usize,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RotationSolution {
+    /// One point per contact, in path order, the first at the origin.
+    pub waypoints: Vec<Point>,
+    pub length: f64,
+    /// Lower bound proved by the scaled dual multipliers.
+    pub certified_bound: f64,
+}
+
+/// Shortest path meeting `sequence` in order, each constraint fully listed.
+///
+/// # Errors
+/// Fails when the conic solver cannot be set up or does not converge.
+pub fn solve_sequence(
+    constraints: &[RotationConstraint],
+    sequence: &[Contact],
+    double_area: f64,
+) -> Result<RotationSolution, OrderedError> {
+    let used: Vec<usize> = used_constraints(sequence);
+    let problem = SequenceProblem::build(constraints, sequence, &used, double_area);
+    let settings = DefaultSettings {
+        verbose: false,
+        ..DefaultSettings::default()
+    };
+    let mut solver = DefaultSolver::new(
+        &CscMatrix::zeros((problem.variable_count, problem.variable_count)),
+        &problem.objective,
+        &problem.constraints,
+        &problem.right_hand_side,
+        &problem.cones,
+        settings,
+    )
+    .map_err(|error| OrderedError::Setup(error.to_string()))?;
+    solver.solve();
+    let solution = &solver.solution;
+    if !matches!(
+        solution.status,
+        SolverStatus::Solved | SolverStatus::AlmostSolved
+    ) {
+        return Err(OrderedError::NotSolved(format!("{:?}", solution.status)));
+    }
+    let waypoints: Vec<Point> = std::iter::once(Point::ORIGIN)
+        .chain(
+            solution.x[..2 * (sequence.len() - 1)]
+                .chunks_exact(2)
+                .map(|coordinates| Point::new(coordinates[0], coordinates[1])),
+        )
+        .collect();
+    let multipliers = &solution.z[..used.len()];
+    Ok(RotationSolution {
+        length: waypoints
+            .windows(2)
+            .map(|step| (step[1] - step[0]).norm())
+            .sum(),
+        certified_bound: certify(constraints, sequence, &used, multipliers, double_area),
+        waypoints,
+    })
+}
+
+fn used_constraints(sequence: &[Contact]) -> Vec<usize> {
+    let mut used: Vec<usize> = sequence.iter().map(|contact| contact.constraint).collect();
+    used.sort_unstable();
+    used.dedup();
+    used
+}
+
+/// Bound proved by non-negative multipliers `μ_r`, scaled so that every suffix
+/// sum of `μ_r · contacts` along the sequence has norm at most one.
+fn certify(
+    constraints: &[RotationConstraint],
+    sequence: &[Contact],
+    used: &[usize],
+    multipliers: &[f64],
+    double_area: f64,
+) -> f64 {
+    let weight = |constraint: usize| {
+        used.binary_search(&constraint)
+            .map_or(0.0, |row| multipliers[row].max(0.0))
+    };
+    let mut suffix_sum = Point::ORIGIN;
+    let mut largest_suffix_norm: f64 = 0.0;
+    for contact in sequence.iter().skip(1).rev() {
+        let vector = constraints[contact.constraint].contacts[contact.edge];
+        suffix_sum = suffix_sum + vector.scaled(weight(contact.constraint));
+        largest_suffix_norm = largest_suffix_norm.max(suffix_sum.norm());
+    }
+    let dual_objective: f64 = used
+        .iter()
+        .map(|&constraint| weight(constraint))
+        .sum::<f64>()
+        * double_area;
+    dual_objective / largest_suffix_norm.max(f64::MIN_POSITIVE)
+}
+
+/// Clarabel form `A x + s = b`, `s ∈ K`, minimise `cᵀx`.
+///
+/// Variables: `q_2 … q_n` (2 each, `q_1 = 0`), then `t_1 … t_{n−1}`.
+/// Rows: one non-negative row per used constraint, then one 3-row cone
+/// `(t_k, q_{k+1} − q_k)` per step.
+struct SequenceProblem {
+    variable_count: usize,
+    objective: Vec<f64>,
+    constraints: CscMatrix<f64>,
+    right_hand_side: Vec<f64>,
+    cones: Vec<SupportedConeT<f64>>,
+}
+
+impl SequenceProblem {
+    fn build(
+        constraints: &[RotationConstraint],
+        sequence: &[Contact],
+        used: &[usize],
+        double_area: f64,
+    ) -> Self {
+        let step_count = sequence.len() - 1;
+        let variable_count = 3 * step_count;
+        // Point `k` (0-based) lives at columns 2(k−1), 2(k−1)+1; point 0 is pinned.
+        let point_column = |point: usize, axis: usize| (point >= 1).then(|| 2 * (point - 1) + axis);
+        let length_variable = |step: usize| 2 * step_count + step;
+        let mut triplets = Triplets::default();
+        for (position, contact) in sequence.iter().enumerate() {
+            let row = used
+                .binary_search(&contact.constraint)
+                .expect("every contact belongs to a used constraint");
+            let vector = constraints[contact.constraint].contacts[contact.edge];
+            for (axis, component) in [vector.x, vector.y].into_iter().enumerate() {
+                if let Some(column) = point_column(position, axis) {
+                    triplets.push(row, column, -component);
+                }
+            }
+        }
+        let mut right_hand_side = vec![-double_area; used.len()];
+        for step in 0..step_count {
+            let cone_row = used.len() + 3 * step;
+            triplets.push(cone_row, length_variable(step), -1.0);
+            for axis in 0..2 {
+                if let Some(column) = point_column(step + 1, axis) {
+                    triplets.push(cone_row + 1 + axis, column, -1.0);
+                }
+                if let Some(column) = point_column(step, axis) {
+                    triplets.push(cone_row + 1 + axis, column, 1.0);
+                }
+            }
+        }
+        right_hand_side.resize(used.len() + 3 * step_count, 0.0);
+        let mut objective = vec![0.0; variable_count];
+        objective[2 * step_count..].fill(1.0);
+        let mut cones = vec![NonnegativeConeT(used.len())];
+        cones.extend((0..step_count).map(|_| SecondOrderConeT(3)));
+        Self {
+            variable_count,
+            objective,
+            constraints: triplets.into_matrix(used.len() + 3 * step_count, variable_count),
+            right_hand_side,
+            cones,
+        }
+    }
+}
+
+#[derive(Default)]
+struct Triplets {
+    rows: Vec<usize>,
+    columns: Vec<usize>,
+    values: Vec<f64>,
+}
+
+impl Triplets {
+    fn push(&mut self, row: usize, column: usize, value: f64) {
+        self.rows.push(row);
+        self.columns.push(column);
+        self.values.push(value);
+    }
+
+    fn into_matrix(self, row_count: usize, column_count: usize) -> CscMatrix<f64> {
+        CscMatrix::new_from_triplets(
+            row_count,
+            column_count,
+            self.rows,
+            self.columns,
+            self.values,
+        )
+    }
+}
+
+/// Every way to merge the three contacts of `constraint` into `sequence`.
+fn insertions(sequence: &[Contact], constraint: usize) -> Vec<Vec<Contact>> {
+    let mut merged = vec![sequence.to_vec()];
+    for edge in 0..3 {
+        merged = merged
+            .into_iter()
+            .flat_map(|partial| {
+                (0..=partial.len()).map(move |position| {
+                    let mut extended = partial.clone();
+                    extended.insert(position, Contact { constraint, edge });
+                    extended
+                })
+            })
+            .collect();
+    }
+    merged
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RotationLimits {
+    pub target: f64,
+    pub node_budget: usize,
+    /// Trapping rotations tried per expansion; the one whose weakest child is
+    /// strongest is kept (strong branching).
+    pub candidates: usize,
+}
+
+/// Minimal angle between two candidate rotations of one expansion.
+const CANDIDATE_SEPARATION: f64 = 0.05;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum RotationOutcome {
+    /// Every open node reached the target.
+    Proved,
+    /// An optimal relaxed path escapes every placement: a genuine escape path.
+    Escapes(Polyline),
+    /// The budget ran out; the bound is the smallest open node bound, whose
+    /// relaxed path is given.
+    Exhausted(Polyline),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RotationReport {
+    pub outcome: RotationOutcome,
+    /// Proved lower bound: the smallest bound among open nodes.
+    pub bound: f64,
+    pub nodes: usize,
+    pub rotations: Vec<f64>,
+}
+
+struct Node {
+    bound: f64,
+    sequence: Vec<Contact>,
+    waypoints: Vec<Point>,
+}
+
+impl PartialEq for Node {
+    fn eq(&self, other: &Self) -> bool {
+        self.bound == other.bound
+    }
+}
+
+impl Eq for Node {}
+
+impl PartialOrd for Node {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Node {
+    /// Reversed, so the binary max-heap pops the smallest bound first.
+    fn cmp(&self, other: &Self) -> Ordering {
+        other.bound.total_cmp(&self.bound)
+    }
+}
+
+/// Margin below which the relaxed path is considered trapped somewhere.
+const ESCAPE_TOLERANCE: f64 = 1e-9;
+
+/// Best-first branch and bound, each node adding the rotation where its
+/// relaxed path is most trapped.
+///
+/// # Errors
+/// Fails when a conic sub-problem cannot be solved.
+pub fn search_rotations(
+    forest: &Triangle,
+    limits: RotationLimits,
+) -> Result<RotationReport, OrderedError> {
+    let double_area = double_area(forest);
+    let mut constraints = vec![RotationConstraint::new(forest, 0.0)];
+    let mut open = BinaryHeap::new();
+    let mut nodes = 0;
+    let mut closed_minimum = f64::INFINITY;
+    // A path and its reverse have the same length: keep edge 0 before edge 2.
+    let root_children: Vec<Vec<Contact>> = insertions(&[], 0)
+        .into_iter()
+        .filter(|sequence| {
+            let position = |edge: usize| sequence.iter().position(|contact| contact.edge == edge);
+            position(0) < position(2)
+        })
+        .collect();
+    for sequence in root_children {
+        let solution = solve_sequence(&constraints, &sequence, double_area)?;
+        nodes += 1;
+        open.push(Node {
+            bound: solution.certified_bound,
+            sequence,
+            waypoints: solution.waypoints,
+        });
+    }
+    let report = |outcome, bound, nodes, constraints: &[RotationConstraint]| RotationReport {
+        outcome,
+        bound,
+        nodes,
+        rotations: constraints
+            .iter()
+            .map(|constraint| constraint.rotation)
+            .collect(),
+    };
+    while let Some(node) = open.pop() {
+        if node.bound >= limits.target {
+            return Ok(report(
+                RotationOutcome::Proved,
+                node.bound,
+                nodes,
+                &constraints,
+            ));
+        }
+        let first = node.waypoints[0];
+        let relative: Vec<Point> = node.waypoints[1..]
+            .iter()
+            .map(|point| *point - first)
+            .collect();
+        let path = Polyline::from_origin(&relative).expect("solver waypoints are finite");
+        if nodes >= limits.node_budget {
+            return Ok(report(
+                RotationOutcome::Exhausted(path),
+                node.bound,
+                nodes,
+                &constraints,
+            ));
+        }
+        let trapping: Vec<f64> = trapping_rotations(
+            &path,
+            forest,
+            limits.candidates.max(1),
+            CANDIDATE_SEPARATION,
+        )
+        .into_iter()
+        .filter(|case| case.margin < -ESCAPE_TOLERANCE)
+        .map(|case| case.rotation)
+        .collect();
+        if trapping.is_empty() {
+            return Ok(report(
+                RotationOutcome::Escapes(path),
+                node.bound,
+                nodes,
+                &constraints,
+            ));
+        }
+        let mut strongest: Option<(f64, Vec<Node>)> = None;
+        for rotation in trapping {
+            constraints.push(RotationConstraint::new(forest, rotation));
+            let added = constraints.len() - 1;
+            let children = expand(&constraints, &node, added, double_area)?;
+            nodes += children.len();
+            let weakest = children
+                .iter()
+                .map(|child| child.bound)
+                .fold(f64::INFINITY, f64::min);
+            if strongest
+                .as_ref()
+                .is_none_or(|(best_weakest, _)| weakest > *best_weakest)
+            {
+                strongest = Some((weakest, children));
+            }
+        }
+        for child in strongest.map(|(_, children)| children).unwrap_or_default() {
+            if child.bound >= limits.target {
+                closed_minimum = closed_minimum.min(child.bound);
+            } else {
+                open.push(child);
+            }
+        }
+    }
+    Ok(report(
+        RotationOutcome::Proved,
+        closed_minimum,
+        nodes,
+        &constraints,
+    ))
+}
+
+/// Children of `node` with constraint `added` merged in every way.
+fn expand(
+    constraints: &[RotationConstraint],
+    node: &Node,
+    added: usize,
+    double_area: f64,
+) -> Result<Vec<Node>, OrderedError> {
+    insertions(&node.sequence, added)
+        .into_par_iter()
+        .map(|sequence| {
+            let solution = solve_sequence(constraints, &sequence, double_area)?;
+            Ok(Node {
+                // A child only adds constraints: never below its parent.
+                bound: solution.certified_bound.max(node.bound),
+                sequence,
+                waypoints: solution.waypoints,
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TOLERANCE: f64 = 1e-6;
+
+    fn forest() -> Triangle {
+        Triangle::gibbs_80_80_20()
+    }
+
+    #[test]
+    fn one_rotation_costs_the_altitude_onto_the_longest_side() {
+        let forest = forest();
+        let constraints = [RotationConstraint::new(&forest, 0.3)];
+        let longest_side = forest.side_lengths().into_iter().fold(0.0, f64::max);
+
+        let best = insertions(&[], 0)
+            .iter()
+            .map(|sequence| {
+                solve_sequence(&constraints, sequence, double_area(&forest))
+                    .expect("solvable")
+                    .certified_bound
+            })
+            .fold(f64::INFINITY, f64::min);
+
+        assert!((best - double_area(&forest) / longest_side).abs() < TOLERANCE);
+    }
+
+    #[test]
+    fn certified_bound_matches_primal_length() {
+        let forest = forest();
+        let constraints = [
+            RotationConstraint::new(&forest, 0.0),
+            RotationConstraint::new(&forest, 1.0),
+        ];
+        let sequence = &insertions(&insertions(&[], 0)[2], 1)[17];
+
+        let solution =
+            solve_sequence(&constraints, sequence, double_area(&forest)).expect("solvable");
+
+        assert!((solution.certified_bound - solution.length).abs() < TOLERANCE);
+    }
+
+    #[test]
+    fn merges_three_contacts_in_every_way() {
+        let base = insertions(&[], 0)[0].clone();
+
+        let merged = insertions(&base, 1);
+
+        assert_eq!(merged.len(), 4 * 5 * 6);
+    }
+
+    #[test]
+    fn search_proves_one() {
+        let report = search_rotations(
+            &forest(),
+            RotationLimits {
+                target: 1.0,
+                node_budget: 100_000,
+                candidates: 3,
+            },
+        )
+        .expect("solvable");
+
+        assert_eq!(report.outcome, RotationOutcome::Proved);
+    }
+
+    #[test]
+    fn bound_never_exceeds_gibbs_path() {
+        let report = search_rotations(
+            &forest(),
+            RotationLimits {
+                target: 2.5,
+                node_budget: 2_000,
+                candidates: 3,
+            },
+        )
+        .expect("solvable");
+
+        assert!(report.bound <= 2.0 + TOLERANCE);
+    }
+}

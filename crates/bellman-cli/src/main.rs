@@ -10,9 +10,11 @@ use bellman_core::escape::{Placement, escapes, placement_grid};
 use bellman_core::geometry::{Point, Triangle};
 use bellman_core::lower_bound::exact::ExactForest;
 use bellman_core::lower_bound::proof::ProofLimits;
+use bellman_core::lower_bound::rotations::{RotationLimits, RotationOutcome, search_rotations};
 use bellman_core::lower_bound::search::{SearchLimits, search_lower_bound};
 use bellman_core::path::Polyline;
 use bellman_core::tight::tight_placements;
+use bellman_core::worst_case::worst_case;
 use certificate::{CertificateRequest, certificate};
 use clap::{Parser, Subcommand};
 use rayon::prelude::*;
@@ -26,6 +28,18 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Lower bound by branch and bound over whole rotations (translations eliminated).
+    RotationBound {
+        /// Lower bound to prove.
+        #[arg(long)]
+        target: f64,
+        /// Maximum number of solved nodes.
+        #[arg(long, default_value_t = 100_000)]
+        node_budget: usize,
+        /// Trapping rotations tried per expansion (strong branching).
+        #[arg(long, default_value_t = 1)]
+        candidates: usize,
+    },
     /// Search a polyline of given length escaping every placement (exact worst case).
     Counterexample {
         /// Number of segments of the polyline.
@@ -227,8 +241,47 @@ fn counterexample(config: &SearchConfig) {
     println!("waypoints: {}", waypoints.join(";"));
 }
 
+fn rotation_bound(limits: RotationLimits) -> Result<()> {
+    let forest = Triangle::gibbs_80_80_20();
+    let report = search_rotations(&forest, limits)?;
+    let outcome = match &report.outcome {
+        RotationOutcome::Proved => "proved".to_owned(),
+        RotationOutcome::Escapes(path) | RotationOutcome::Exhausted(path) => {
+            let worst = worst_case(path, &forest);
+            format!(
+                "{} path length {:.9} worst margin {:+.3e}\nwaypoints {:?}",
+                if matches!(report.outcome, RotationOutcome::Escapes(_)) {
+                    "ESCAPES"
+                } else {
+                    "exhausted"
+                },
+                path.length(),
+                worst.margin,
+                path.vertices()
+            )
+        }
+    };
+    println!(
+        "outcome {}\nbound {:.9} nodes {} rotations {}",
+        outcome,
+        report.bound,
+        report.nodes,
+        report.rotations.len()
+    );
+    Ok(())
+}
+
 fn main() -> Result<()> {
     match Cli::parse().command {
+        Command::RotationBound {
+            target,
+            node_budget,
+            candidates,
+        } => rotation_bound(RotationLimits {
+            target,
+            node_budget,
+            candidates,
+        }),
         Command::Counterexample {
             segments,
             length,

@@ -3,4 +3,5 @@
 pub mod exact;
 pub mod ordered;
 pub mod proof;
+pub mod rotations;
 pub mod search;
