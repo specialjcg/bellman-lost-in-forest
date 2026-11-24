@@ -20,6 +20,10 @@ is met in order: following those children down reaches a closed node.
 
 `Tree.check` visits each node once and runs in the kernel
 (`decide +kernel`) on the generated trees.
+
+A large tree is checked in parts so no kernel run holds all of it: its top
+marks some subtrees as `cut`, each checked on its own as `Tree.Sound` for
+its visits, and `Tree.sound_of_checkNode` lets the top assume them.
 -/
 
 open Real
@@ -72,6 +76,8 @@ insertion of `(P, edge)`, position by position, edge by edge: child
 inductive Node
   | closed (multipliers : List ℕ)
   | branch (placement : ℕ) (children : List Node)
+  /-- A node whose visits are proved elsewhere and assumed here. -/
+  | cut
 
 /-- An integer half-plane together with the positive factor relating it to a
 rational one. -/
@@ -106,26 +112,46 @@ def Tree.exitsMatch (tree : Tree) : Bool :=
         (exitPlane tree.height (tree.placements.getD placement ⟨0, 0, 1, 0⟩) edge)
 
 mutual
-  /-- Checks `node` as the node of `visits`. -/
-  def Tree.checkNode (tree : Tree) (visits : List (ℕ × ℕ)) : Node → Bool
+  /-- Checks `node` as the node of `visits`, taking the visits in `assumed`
+  as proved. -/
+  def Tree.checkNode (tree : Tree) (assumed : List (List (ℕ × ℕ))) (visits : List (ℕ × ℕ)) :
+      Node → Bool
     | .closed multipliers => certifies tree.scale (visits.map tree.plane) multipliers tree.target
     | .branch placement children =>
       decide (placement < tree.placements.length) &&
         decide (children.length = 3 * (visits.length + 1)) &&
-        tree.checkChildren visits placement 0 children
+        tree.checkChildren assumed visits placement 0 children
+    | .cut => decide (visits ∈ assumed)
 
   /-- Checks `children`, the first of which is child number `index`. -/
-  def Tree.checkChildren (tree : Tree) (visits : List (ℕ × ℕ)) (placement index : ℕ) :
-      List Node → Bool
+  def Tree.checkChildren (tree : Tree) (assumed : List (List (ℕ × ℕ))) (visits : List (ℕ × ℕ))
+      (placement index : ℕ) : List Node → Bool
     | [] => true
     | child :: rest =>
-      tree.checkNode (visits.insertIdx (index / 3) (placement, index % 3)) child &&
-        tree.checkChildren visits placement (index + 1) rest
+      tree.checkNode assumed (visits.insertIdx (index / 3) (placement, index % 3)) child &&
+        tree.checkChildren assumed visits placement (index + 1) rest
 end
 
-def Tree.check (tree : Tree) : Bool :=
+/-- Checks the nodes of the given visits, one by one, assuming nothing. -/
+def Tree.checkCuts (tree : Tree) : List (List (ℕ × ℕ)) → List Node → Bool
+  | [], [] => true
+  | visits :: rest, node :: nodes => tree.checkNode [] visits node && tree.checkCuts rest nodes
+  | _, _ => false
+
+/-- Positive height, valid placements, stored exits matching them. -/
+def Tree.checkContext (tree : Tree) : Bool :=
   decide (0 < tree.height) && tree.placements.all (Placement.valid tree.height) &&
-    tree.exitsMatch && tree.checkNode [] tree.root
+    tree.exitsMatch
+
+def Tree.check (tree : Tree) : Bool :=
+  tree.checkContext && tree.checkNode [] [] tree.root
+
+/-- Every plan escaping every placement and meeting `visits` in order is at
+least `target` long. -/
+def Tree.Sound (tree : Tree) (visits : List (ℕ × ℕ)) : Prop :=
+  ∀ ⦃γ : ℝ → ℂ⦄ ⦃length : ℝ⦄, LipschitzWith 1 γ → γ 0 = 0 → Escapes γ length →
+    Reaches (fun visit time => (tree.plane visit).Holds (γ time)) 0 length visits →
+    (tree.target : ℝ) ≤ length
 
 /-! ### Geometry of one placement -/
 
@@ -254,11 +280,13 @@ theorem reaches_insert {α : Type*} {meets : α → ℝ → Prop} (item : α) (t
 
 /-! ### Soundness -/
 
-theorem Tree.checkChildren_get (tree : Tree) (visits : List (ℕ × ℕ)) (placement : ℕ) :
+theorem Tree.checkChildren_get (tree : Tree) (assumed : List (List (ℕ × ℕ)))
+    (visits : List (ℕ × ℕ)) (placement : ℕ) :
     ∀ (children : List Node) (index : ℕ),
-      tree.checkChildren visits placement index children = true →
+      tree.checkChildren assumed visits placement index children = true →
       ∀ (offset : ℕ) (inside : offset < children.length),
-        tree.checkNode (visits.insertIdx ((index + offset) / 3) (placement, (index + offset) % 3))
+        tree.checkNode assumed
+          (visits.insertIdx ((index + offset) / 3) (placement, (index + offset) % 3))
           children[offset] = true := by
   intro children
   induction children with
@@ -277,8 +305,9 @@ theorem Tree.checkNode_sound (tree : Tree) (positive : 0 < tree.height)
     (placements_valid : ∀ placement ∈ tree.placements, placement.valid tree.height = true)
     (exits_match : tree.exitsMatch = true)
     (below : (tree.height : ℝ) ≤ BellmanForest.height) {γ : ℝ → ℂ} {length : ℝ}
-    (lipschitz : LipschitzWith 1 γ) (origin : γ 0 = 0) (escapes : Escapes γ length) :
-    ∀ (node : Node) (visits : List (ℕ × ℕ)), tree.checkNode visits node = true →
+    (lipschitz : LipschitzWith 1 γ) (origin : γ 0 = 0) (escapes : Escapes γ length)
+    {assumed : List (List (ℕ × ℕ))} (assumed_sound : ∀ visits ∈ assumed, tree.Sound visits) :
+    ∀ (node : Node) (visits : List (ℕ × ℕ)), tree.checkNode assumed visits node = true →
       Reaches (fun visit time => (tree.plane visit).Holds (γ time)) 0 length visits →
       (tree.target : ℝ) ≤ length
   | .closed multipliers, visits, checked, reaches => by
@@ -301,12 +330,16 @@ theorem Tree.checkNode_sound (tree : Tree) (positive : 0 < tree.height)
       reaches_insert (meets := fun visit time => (tree.plane visit).Holds (γ time))
         (placement, edge) time met_plane visits 0 length reaches after within
     have inside : 3 * position + edge < children.length := by omega
-    have child_checked := tree.checkChildren_get visits placement children 0 children_checked
-      (3 * position + edge) inside
+    have child_checked :=
+      tree.checkChildren_get assumed visits placement children 0 children_checked
+        (3 * position + edge) inside
     rw [show (0 + (3 * position + edge)) / 3 = position by omega,
       show (0 + (3 * position + edge)) % 3 = edge by omega] at child_checked
     exact tree.checkNode_sound positive placements_valid exits_match below lipschitz origin
-      escapes children[3 * position + edge] _ child_checked inserted
+      escapes assumed_sound children[3 * position + edge] _ child_checked inserted
+  | .cut, visits, checked, reaches => by
+    simp only [Tree.checkNode, decide_eq_true_eq] at checked
+    exact assumed_sound visits checked lipschitz origin escapes reaches
 termination_by node => node
 decreasing_by
   have member := List.getElem_mem inside
@@ -314,16 +347,47 @@ decreasing_by
   simp only [Node.branch.sizeOf_spec]
   omega
 
+/-- A checked node proves its visits, given the assumed ones. -/
+theorem Tree.sound_of_checkNode (tree : Tree) (context : tree.checkContext = true)
+    (below : (tree.height : ℝ) ≤ BellmanForest.height) {assumed : List (List (ℕ × ℕ))}
+    (assumed_sound : ∀ visits ∈ assumed, tree.Sound visits) {node : Node}
+    {visits : List (ℕ × ℕ)} (checked : tree.checkNode assumed visits node = true) :
+    tree.Sound visits := by
+  simp only [Tree.checkContext, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at context
+  obtain ⟨⟨positive, placements_valid⟩, exits_match⟩ := context
+  intro γ length lipschitz origin escapes reaches
+  exact tree.checkNode_sound positive placements_valid exits_match below lipschitz origin escapes
+    assumed_sound node visits checked reaches
+
+/-- Checked cuts prove their visits. -/
+theorem Tree.sound_of_checkCuts (tree : Tree) (context : tree.checkContext = true)
+    (below : (tree.height : ℝ) ≤ BellmanForest.height) :
+    ∀ (cuts : List (List (ℕ × ℕ))) (nodes : List Node), tree.checkCuts cuts nodes = true →
+      ∀ visits ∈ cuts, tree.Sound visits
+  | [], _, _ => by simp
+  | _ :: _, [], checked => by simp [Tree.checkCuts] at checked
+  | visits :: rest, node :: nodes, checked => by
+    simp only [Tree.checkCuts, Bool.and_eq_true] at checked
+    intro member inside
+    rcases List.mem_cons.mp inside with same | later
+    · subst same
+      exact tree.sound_of_checkNode context below (assumed := []) (by simp) checked.1
+    · exact tree.sound_of_checkCuts context below rest nodes checked.2 member later
+
+/-- Plans escaping every placement are at least `target` long. -/
+theorem Tree.target_le_of_sound (tree : Tree) (root : tree.Sound []) :
+    (tree.target : ℝ) ≤ bellmanConstant := by
+  refine le_csInf ⟨2, by norm_num, escapeLength_two⟩ ?_
+  rintro length ⟨nonneg, γ, lipschitz, origin, escapes⟩
+  exact root lipschitz origin escapes nonneg
+
 /-- A checked tree proves its target is a lower bound of Bellman's constant. -/
 theorem Tree.target_le_bellmanConstant (tree : Tree) (checked : tree.check = true)
     (below : (tree.height : ℝ) ≤ BellmanForest.height) :
     (tree.target : ℝ) ≤ bellmanConstant := by
-  simp only [Tree.check, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at checked
-  obtain ⟨⟨⟨positive, placements_valid⟩, exits_match⟩, root_checked⟩ := checked
-  refine le_csInf ⟨2, by norm_num, escapeLength_two⟩ ?_
-  rintro length ⟨nonneg, γ, lipschitz, origin, escapes⟩
-  exact tree.checkNode_sound positive placements_valid exits_match below lipschitz origin escapes
-    tree.root [] root_checked nonneg
+  simp only [Tree.check, Bool.and_eq_true] at checked
+  exact tree.target_le_of_sound
+    (tree.sound_of_checkNode checked.1 below (assumed := []) (by simp) checked.2)
 
 /-! ### The rational height -/
 
