@@ -337,6 +337,126 @@ mod tests {
         assert!(matches!(verdict, Err(CertificateError::Malformed(0))));
     }
 
+    fn one_constraint_leaf(multipliers: &[(usize, Rational)]) -> Leaf<'_> {
+        Leaf {
+            id: 7,
+            sequence: (0..3)
+                .map(|edge| Contact {
+                    constraint: 0,
+                    edge,
+                })
+                .collect(),
+            multipliers,
+        }
+    }
+
+    /// Contacts met in edge order: the largest suffix sum is the left side
+    /// contact, so the bound is `h / ℓ_left`, whose square is rational.
+    fn one_constraint_check(
+        target_squared: Rational,
+    ) -> (Vec<[ExactVector; 3]>, Rational, Rational) {
+        let forest = ExactForest::below_gibbs();
+        let identity = ExactVector::new(rational(1), Rational::zero());
+        let contacts = vec![rotated_contacts(&edge_contacts(&forest), &identity)];
+        let left_squared = contacts[0][2].norm_squared();
+        let exact_squared = &forest.height * &forest.height / left_squared;
+        (contacts, forest.height, target_squared + exact_squared)
+    }
+
+    #[test]
+    fn leaf_reaches_its_exact_bound() {
+        let (contacts, double_area, target_squared) = one_constraint_check(Rational::zero());
+        let check = LeafCheck {
+            contacts: &contacts,
+            double_area,
+            target_squared,
+        };
+        let multipliers = [(0, rational(1))];
+
+        let verdict = check.check(&one_constraint_leaf(&multipliers));
+
+        assert!(verdict.is_ok(), "{verdict:?}");
+    }
+
+    #[test]
+    fn leaf_does_not_reach_beyond_its_exact_bound() {
+        let tiny = Rational::new(BigInt::from(1), BigInt::from(1_000_000_000_000_i64));
+        let (contacts, double_area, target_squared) = one_constraint_check(tiny);
+        let check = LeafCheck {
+            contacts: &contacts,
+            double_area,
+            target_squared,
+        };
+        let multipliers = [(0, rational(1))];
+
+        let verdict = check.check(&one_constraint_leaf(&multipliers));
+
+        assert!(matches!(verdict, Err(CertificateError::TooShort(7))));
+    }
+
+    #[test]
+    fn multiplier_on_a_constraint_off_the_path_is_rejected() {
+        let (contacts, double_area, target_squared) = one_constraint_check(Rational::zero());
+        let check = LeafCheck {
+            contacts: &contacts,
+            double_area,
+            target_squared,
+        };
+        let multipliers = [(0, rational(1)), (1, rational(5))];
+
+        let verdict = check.check(&one_constraint_leaf(&multipliers));
+
+        assert!(matches!(verdict, Err(CertificateError::Malformed(7))));
+    }
+
+    fn first_inner_branch(certificate: &RotationCertificate) -> usize {
+        certificate
+            .nodes
+            .iter()
+            .enumerate()
+            .skip(1)
+            .find_map(|(id, node)| matches!(node, CertificateNode::Branch { .. }).then_some(id))
+            .expect("the search branched below the root")
+    }
+
+    fn set_branch_constraint(certificate: &mut RotationCertificate, id: usize, value: usize) {
+        if let CertificateNode::Branch { constraint, .. } = &mut certificate.nodes[id] {
+            *constraint = value;
+        }
+    }
+
+    #[test]
+    fn constraint_already_on_the_path_is_rejected() {
+        let mut certificate = certificate_of_one();
+        let branch = first_inner_branch(&certificate);
+        set_branch_constraint(&mut certificate, branch, 0);
+
+        let verdict = verify(&certificate, &ExactForest::below_gibbs(), &rational(1));
+
+        assert!(matches!(verdict, Err(CertificateError::Malformed(id)) if id == branch));
+    }
+
+    #[test]
+    fn unknown_constraint_is_rejected() {
+        let mut certificate = certificate_of_one();
+        let branch = first_inner_branch(&certificate);
+        let unknown = certificate.directions.len();
+        set_branch_constraint(&mut certificate, branch, unknown);
+
+        let verdict = verify(&certificate, &ExactForest::below_gibbs(), &rational(1));
+
+        assert!(matches!(verdict, Err(CertificateError::Malformed(id)) if id == branch));
+    }
+
+    #[test]
+    fn leaf_count_matches_the_reached_leaves() {
+        let certificate = certificate_of_one();
+
+        let reached = leaves(&certificate).expect("well formed").len();
+
+        assert_eq!(certificate.leaf_count(), reached);
+    }
+
     #[test]
     fn repeated_multiplier_is_rejected() {
         let mut certificate = certificate_of_one();
