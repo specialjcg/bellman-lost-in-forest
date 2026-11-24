@@ -5,6 +5,7 @@ mod certificate;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
+use bellman_core::counterexample::{SearchConfig, search};
 use bellman_core::escape::{Placement, escapes, placement_grid};
 use bellman_core::geometry::{Point, Triangle};
 use bellman_core::lower_bound::exact::ExactForest;
@@ -25,6 +26,23 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Search a polyline of given length escaping every placement (exact worst case).
+    Counterexample {
+        /// Number of segments of the polyline.
+        #[arg(long, default_value_t = 3)]
+        segments: usize,
+        /// Total length; below 2 a positive margin refutes Gibbs' conjecture.
+        #[arg(long, default_value_t = 1.99)]
+        length: f64,
+        /// Independent random starts.
+        #[arg(long, default_value_t = 256)]
+        restarts: usize,
+        /// Nelder–Mead iterations per refinement round.
+        #[arg(long, default_value_t = 2000)]
+        iterations: usize,
+        #[arg(long, default_value_t = 1)]
+        seed: u64,
+    },
     /// Check a path against a grid of placements of the forest.
     Check {
         /// Waypoints after the origin, "x,y;x,y;...". Defaults to Gibbs' conjecture.
@@ -196,8 +214,37 @@ fn lower_bound(grid: (u32, u32), tight_count: usize, limits: SearchLimits) -> Re
     Ok(())
 }
 
+fn counterexample(config: &SearchConfig) {
+    let found = search(&Triangle::gibbs_80_80_20(), config);
+    let waypoints: Vec<String> = found.path.vertices()[1..]
+        .iter()
+        .map(|vertex| format!("{:.12},{:.12}", vertex.x, vertex.y))
+        .collect();
+    println!(
+        "segments {} length {:.6} margin {:+.3e} at rotation {:.6} rad",
+        config.segments, config.length, found.worst.margin, found.worst.rotation
+    );
+    println!("waypoints: {}", waypoints.join(";"));
+}
+
 fn main() -> Result<()> {
     match Cli::parse().command {
+        Command::Counterexample {
+            segments,
+            length,
+            restarts,
+            iterations,
+            seed,
+        } => {
+            counterexample(&SearchConfig {
+                segments,
+                length,
+                restarts,
+                iterations,
+                seed,
+            });
+            Ok(())
+        }
         Command::Tight { count } => {
             tight(count);
             Ok(())
