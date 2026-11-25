@@ -18,6 +18,11 @@ carries multipliers `ν_θ` and a radius `R`: if every suffix sum of
 is at least `Σ_θ ν_θ 2c_θH / R` long. The root only keeps the orders where
 edge 0 of the first rotation comes before its edge 2: a plan walked
 backwards meets the same contact points in the reverse order.
+
+A pruning tree drops the children whose contact order is not a deque order,
+one whose every suffix meets a cyclic arc of directions. Its bound then rests
+on `DequeHypothesis`, Lemma A.2: shortest plans meet their contacts in deque
+order.
 -/
 
 open Real
@@ -294,6 +299,51 @@ theorem sum_map_le {β : Type*} (items : List β) {small large : β → ℝ}
     exact add_le_add (pointwise item (by simp))
       (previous fun other inside => pointwise other (by simp [inside]))
 
+/-! ### Deque orders
+
+Directions are nonzero integer vectors compared by polar angle, exactly. -/
+
+section Arc
+
+def upperHalf (vector : ℤ × ℤ) : Bool := 0 < vector.2 || (vector.2 = 0 && 0 < vector.1)
+
+def cross (left right : ℤ × ℤ) : ℤ := left.1 * right.2 - left.2 * right.1
+
+/-- Strict order of polar angles in `[0, 2π)`. -/
+def angleLt (left right : ℤ × ℤ) : Bool :=
+  (upperHalf left && !upperHalf right) || (upperHalf left == upperHalf right && 0 < cross left right)
+
+/-- `vector` turned back by the angle of `base`, up to the factor `|base|`. -/
+def relative (base vector : ℤ × ℤ) : ℤ × ℤ :=
+  (base.1 * vector.1 + base.2 * vector.2, cross base vector)
+
+/-- Turning counterclockwise from `base`, `left` comes strictly before `right`. -/
+def turnsBefore (base left right : ℤ × ℤ) : Bool := angleLt (relative base left) (relative base right)
+
+/-- Widens the arc from `low` counterclockwise to `high` by `direction`; `none`
+when the result skips one of `directions`. -/
+def widenArc (directions : List (ℤ × ℤ)) (low high direction : ℤ × ℤ) :
+    Option ((ℤ × ℤ) × (ℤ × ℤ)) :=
+  if !turnsBefore low high direction then some (low, high)
+  else if directions.all fun other => !(turnsBefore low high other && turnsBefore low other direction)
+  then some (low, direction)
+  else if directions.all fun other =>
+      !(turnsBefore direction direction other && turnsBefore direction other low)
+  then some (direction, high)
+  else none
+
+/-- The arc covered by `items`, met last to first: `some none` when empty,
+`none` once a suffix stops being an arc of `directions`. -/
+def suffixArc (directions : List (ℤ × ℤ)) : List (ℤ × ℤ) → Option (Option ((ℤ × ℤ) × (ℤ × ℤ)))
+  | [] => some none
+  | direction :: rest =>
+    match suffixArc directions rest with
+    | none => none
+    | some none => some (some (direction, direction))
+    | some (some (low, high)) => (widenArc directions low high direction).map some
+
+end Arc
+
 /-! ### Trees -/
 
 inductive RotationNode
@@ -304,13 +354,15 @@ inductive RotationNode
   /-- Proved on its own, in another part. -/
   | cut
 
-/-- Forest of height `heightNum / heightDen`, rotations `headings`. -/
+/-- Forest of height `heightNum / heightDen`, rotations `headings`. With
+`pruning`, the bound holds under `DequeHypothesis`. -/
 structure RotationTree where
   heightNum : ℕ
   heightDen : ℕ
   target : ℚ
   headings : List Heading
   root : RotationNode
+  pruning : Bool := false
 
 namespace RotationTree
 
@@ -320,6 +372,11 @@ def heading (rotation : ℕ) : Heading := tree.headings.getD rotation ⟨1, 0, 1
 
 def contactOf (item : ℕ × ℕ) : ℤ × ℤ :=
   (tree.heading item.1).contact tree.heightNum tree.heightDen item.2
+
+/-- Every suffix of `visits` meets a cyclic arc of its contact directions. -/
+def dequeOrdered (visits : List (ℕ × ℕ)) : Bool :=
+  let directions := visits.map tree.contactOf
+  (suffixArc directions directions).isSome
 
 def weight (multipliers : List (ℕ × ℕ)) (rotation : ℕ) : ℕ :=
   (multipliers.lookup rotation).getD 0
@@ -375,6 +432,14 @@ theorem insertionIndex_lt {length first second third : ℕ} (first_small : first
   have inner : first * (length + 2) + second < (length + 1) * (length + 2) := by nlinarith
   nlinarith
 
+/-- Contact orders of the children of a node met as `visits`, adding `rotation`,
+in index order; a pruning tree keeps the deque orders only. -/
+def RotationTree.childOrders (tree : RotationTree) (visits : List (ℕ × ℕ)) (rotation : ℕ) :
+    List (List (ℕ × ℕ)) :=
+  let orders := (List.range ((visits.length + 1) * (visits.length + 2) * (visits.length + 3))).map
+    (childVisits visits rotation)
+  if tree.pruning then orders.filter tree.dequeOrdered else orders
+
 mutual
   /-- Checks `node` as the node of contacts `visits` over rotations `used`,
   taking the pairs in `assumed` as proved. -/
@@ -383,20 +448,17 @@ mutual
       (visits : List (ℕ × ℕ)) : RotationNode → Bool
     | .leaf radius multipliers => tree.checkLeaf used visits radius multipliers
     | .branch rotation children =>
-      decide (rotation < tree.headings.length) &&
-        decide (children.length =
-          (visits.length + 1) * (visits.length + 2) * (visits.length + 3)) &&
-        tree.checkChildren assumed used visits rotation 0 children
+      decide (rotation < tree.headings.length) && decide (rotation ∉ used) &&
+        tree.checkChildren assumed (rotation :: used) (tree.childOrders visits rotation) children
     | .cut => decide ((used, visits) ∈ assumed)
 
-  /-- Checks `children`, the first of which is child number `index`. -/
+  /-- Checks each of `children` against the contact order at the same place. -/
   def RotationTree.checkChildren (tree : RotationTree) (assumed : List (List ℕ × List (ℕ × ℕ)))
-      (used : List ℕ)
-      (visits : List (ℕ × ℕ)) (rotation index : ℕ) : List RotationNode → Bool
-    | [] => true
-    | child :: rest =>
-      tree.checkNode assumed (rotation :: used) (childVisits visits rotation index) child &&
-        tree.checkChildren assumed used visits rotation (index + 1) rest
+      (used : List ℕ) : List (List (ℕ × ℕ)) → List RotationNode → Bool
+    | [], [] => true
+    | visits :: orders, child :: rest =>
+      tree.checkNode assumed used visits child && tree.checkChildren assumed used orders rest
+    | _, _ => false
 end
 
 namespace RotationTree
@@ -428,19 +490,35 @@ def Contacted (γ : ℝ → ℂ) (length : ℝ) (times : ℕ → ℕ → ℝ) : 
       (tree.offset rotation : ℝ) ≤ ∑ edge ∈ Finset.range 3,
         pairing (tree.contactOf (rotation, edge)) (γ (times rotation edge))
 
+/-- Every order of distinct contacts of the tree met at `times` is a deque order. -/
+def Standard (length : ℝ) (times : ℕ → ℕ → ℝ) : Prop :=
+  ∀ visits : List (ℕ × ℕ), visits.Nodup →
+    (∀ item ∈ visits, item.1 < tree.headings.length ∧ item.2 < 3) →
+    Reaches (fun item time => time = times item.1 item.2) 0 length visits →
+    tree.dequeOrdered visits = true
+
+/-- Lemma A.2, assumed: at an arbitrarily small cost, an escaping plan gives
+way to one with contact times in deque order, walked either way. -/
+def DequeHypothesis : Prop :=
+  ∀ ⦃γ : ℝ → ℂ⦄ ⦃length : ℝ⦄, LipschitzWith 1 γ → γ 0 = 0 → Escapes γ length →
+    ∀ slack > 0, ∃ (standard : ℝ → ℂ) (standardLength : ℝ) (times : ℕ → ℕ → ℝ),
+      LipschitzWith 1 standard ∧ standard 0 = 0 ∧ standardLength ≤ length + slack ∧
+        tree.Contacted standard standardLength times ∧ tree.Standard standardLength times ∧
+          tree.Standard standardLength fun rotation edge => standardLength - times rotation edge
+
 /-- Every plan whose contacts over `used` are met in the order `visits` is at
-least `target` long. -/
+least `target` long; with `pruning`, every standard plan. -/
 def Sound (used : List ℕ) (visits : List (ℕ × ℕ)) : Prop :=
   ∀ ⦃γ : ℝ → ℂ⦄ ⦃length : ℝ⦄ ⦃times : ℕ → ℕ → ℝ⦄, LipschitzWith 1 γ → γ 0 = 0 →
     tree.Contacted γ length times → (∀ rotation ∈ used, rotation < tree.headings.length) →
-    visits.Perm (triples used) →
+    used.Nodup → visits.Perm (triples used) →
     Reaches (fun item time => time = times item.1 item.2) 0 length visits →
-    (tree.target : ℝ) ≤ length
+    (tree.pruning = true → tree.Standard length times) → (tree.target : ℝ) ≤ length
 
 theorem leaf_sound {used : List ℕ} {visits : List (ℕ × ℕ)} {radius : ℕ}
     {multipliers : List (ℕ × ℕ)} (checked : tree.checkLeaf used visits radius multipliers = true) :
     tree.Sound used visits := by
-  intro γ length times lipschitz origin contacted used_valid perm reaches
+  intro γ length times lipschitz origin contacted used_valid _ perm reaches _
   unfold checkLeaf at checked
   cases folded :
       suffixFold tree.contactOf (fun item => weight multipliers item.1) radius visits with
@@ -483,25 +561,38 @@ theorem leaf_sound {used : List ℕ} {visits : List (ℕ × ℕ)} {radius : ℕ}
       linarith
     nlinarith [mul_le_mul_of_nonneg_left value_le den_pos.le]
 
-theorem checkChildren_get (assumed : List (List ℕ × List (ℕ × ℕ))) (used : List ℕ)
-    (visits : List (ℕ × ℕ)) (rotation : ℕ) :
-    ∀ (children : List RotationNode) (index : ℕ),
-      tree.checkChildren assumed used visits rotation index children = true →
-      ∀ (offset : ℕ) (inside : offset < children.length),
-        tree.checkNode assumed (rotation :: used) (childVisits visits rotation (index + offset))
-          children[offset] = true := by
-  intro children
-  induction children with
-  | nil => intro _ _ offset inside; simp at inside
-  | cons child rest previous =>
-    intro index checked offset inside
+theorem checkChildren_mem (assumed : List (List ℕ × List (ℕ × ℕ))) (used : List ℕ) :
+    ∀ (orders : List (List (ℕ × ℕ))) (children : List RotationNode),
+      tree.checkChildren assumed used orders children = true →
+      ∀ visits ∈ orders, ∃ child ∈ children, tree.checkNode assumed used visits child = true
+  | [], _, _ => by simp
+  | _ :: _, [], checked => by simp [checkChildren] at checked
+  | visits :: orders, child :: rest, checked => by
     simp only [checkChildren, Bool.and_eq_true] at checked
-    cases offset with
-    | zero => simpa using checked.1
-    | succ offset =>
-      have later := previous (index + 1) checked.2 offset (by simpa using inside)
-      rw [show index + 1 + offset = index + (offset + 1) by omega] at later
-      simpa using later
+    intro other member
+    rcases List.mem_cons.mp member with same | later
+    · exact ⟨child, by simp, same ▸ checked.1⟩
+    · obtain ⟨node, inside, node_checked⟩ :=
+        checkChildren_mem assumed used orders rest checked.2 other later
+      exact ⟨node, List.mem_cons_of_mem _ inside, node_checked⟩
+
+theorem mem_triples {used : List ℕ} {item : ℕ × ℕ} (member : item ∈ triples used) :
+    item.1 ∈ used ∧ item.2 < 3 := by
+  simp only [triples, List.mem_flatMap, List.mem_cons, List.not_mem_nil, or_false] at member
+  obtain ⟨rotation, inside, same | same | same⟩ := member <;> subst same <;> simp [inside]
+
+theorem nodup_triples : ∀ {used : List ℕ}, used.Nodup → (triples used).Nodup
+  | [], _ => by simp [triples]
+  | rotation :: rest, distinct => by
+    rw [List.nodup_cons] at distinct
+    have later : (triples rest).Nodup := nodup_triples distinct.2
+    have fresh : ∀ edge, (rotation, edge) ∉ triples rest := fun edge member =>
+      distinct.1 (mem_triples member).1
+    have unfolded : triples (rotation :: rest) =
+        (rotation, 0) :: (rotation, 1) :: (rotation, 2) :: triples rest := by
+      simp [triples]
+    rw [unfolded]
+    simp [later, fresh]
 
 theorem triples_insert {used : List ℕ} {visits : List (ℕ × ℕ)} (perm : visits.Perm (triples used))
     (rotation : ℕ) {first second third : ℕ} (first_small : first ≤ visits.length)
@@ -530,9 +621,9 @@ theorem checkNode_sound {assumed : List (List ℕ × List (ℕ × ℕ))}
       tree.checkNode assumed used visits node = true → tree.Sound used visits
   | .leaf radius multipliers, used, visits, checked => tree.leaf_sound checked
   | .branch rotation children, used, visits, checked => by
-    intro γ length times lipschitz origin contacted used_valid perm reaches
+    intro γ length times lipschitz origin contacted used_valid distinct perm reaches standard
     simp only [checkNode, Bool.and_eq_true, decide_eq_true_eq] at checked
-    obtain ⟨⟨rotation_valid, child_count⟩, children_checked⟩ := checked
+    obtain ⟨⟨rotation_valid, fresh⟩, children_checked⟩ := checked
     obtain ⟨contact_times, _⟩ := contacted rotation rotation_valid
     have meets := fun edge => (contact_times edge)
     obtain ⟨first, first_small, first_reaches⟩ :=
@@ -549,26 +640,40 @@ theorem checkNode_sound {assumed : List (List ℕ × List (ℕ × ℕ))}
       (as := visits.insertIdx first (rotation, 0)) second_small (rotation, 1)
     replace second_small : second ≤ visits.length + 1 := by omega
     replace third_small : third ≤ visits.length + 2 := by omega
-    have inside : insertionIndex visits.length first second third < children.length := by
-      rw [child_count]
-      exact insertionIndex_lt first_small second_small third_small
-    have child_checked := tree.checkChildren_get assumed used visits rotation children 0
-      children_checked _ inside
-    rw [zero_add, childVisits_insertionIndex visits rotation (by omega) (by omega)]
-      at child_checked
-    exact checkNode_sound assumed_sound _ _ _ child_checked lipschitz origin contacted
-      (fun other member => by
-        rcases List.mem_cons.mp member with same | earlier
-        · exact same ▸ rotation_valid
-        · exact used_valid other earlier)
-      (triples_insert perm rotation first_small second_small third_small) third_reaches
+    have child_valid : ∀ other ∈ rotation :: used, other < tree.headings.length := by
+      intro other member
+      rcases List.mem_cons.mp member with same | earlier
+      · exact same ▸ rotation_valid
+      · exact used_valid other earlier
+    have child_distinct : (rotation :: used).Nodup := List.nodup_cons.mpr ⟨fresh, distinct⟩
+    have child_perm := triples_insert perm rotation first_small second_small third_small
+    have candidate : ((visits.insertIdx first (rotation, 0)).insertIdx second (rotation, 1)).insertIdx
+        third (rotation, 2) ∈ (List.range ((visits.length + 1) * (visits.length + 2) *
+          (visits.length + 3))).map (childVisits visits rotation) :=
+      List.mem_map.mpr ⟨insertionIndex visits.length first second third,
+        List.mem_range.mpr (insertionIndex_lt first_small second_small third_small),
+        childVisits_insertionIndex visits rotation (by omega) (by omega)⟩
+    have member : ((visits.insertIdx first (rotation, 0)).insertIdx second (rotation, 1)).insertIdx
+        third (rotation, 2) ∈ tree.childOrders visits rotation := by
+      unfold childOrders
+      split
+      · next pruning =>
+        refine List.mem_filter.mpr ⟨candidate, standard pruning _
+          ((nodup_triples child_distinct).perm child_perm.symm) (fun item inside => ?_)
+          third_reaches⟩
+        obtain ⟨used_member, edge⟩ := mem_triples (child_perm.subset inside)
+        exact ⟨child_valid _ used_member, edge⟩
+      · exact candidate
+    obtain ⟨node, node_member, node_checked⟩ :=
+      tree.checkChildren_mem assumed _ _ children children_checked _ member
+    exact checkNode_sound assumed_sound node _ _ node_checked lipschitz origin contacted
+      child_valid child_distinct child_perm third_reaches standard
   | .cut, used, visits, checked => by
     simp only [checkNode, decide_eq_true_eq] at checked
     exact assumed_sound _ checked
 termination_by node => node
 decreasing_by
-  have member := List.getElem_mem inside
-  have smaller := List.sizeOf_lt_of_mem member
+  have smaller := List.sizeOf_lt_of_mem node_member
   simp only [RotationNode.branch.sizeOf_spec]
   omega
 
@@ -600,7 +705,8 @@ three root children applies. -/
 theorem root_bound {assumed : List (List ℕ × List (ℕ × ℕ))}
     (assumed_sound : ∀ pair ∈ assumed, tree.Sound pair.1 pair.2) {γ : ℝ → ℂ} {length : ℝ}
     {times : ℕ → ℕ → ℝ} (lipschitz : LipschitzWith 1 γ) (origin : γ 0 = 0)
-    (contacted : tree.Contacted γ length times) :
+    (contacted : tree.Contacted γ length times)
+    (standard : tree.pruning = true → tree.Standard length times) :
     ∀ root : RotationNode, tree.checkRoot assumed root = true →
       rootRotation root < tree.headings.length ∧
         (times (rootRotation root) 0 ≤ times (rootRotation root) 2 →
@@ -615,9 +721,9 @@ theorem root_bound {assumed : List (List ℕ × List (ℕ × ℕ))}
     have single : triples [rotation] = [(rotation, 0), (rotation, 1), (rotation, 2)] := by
       simp [triples]
     have sound := fun node visits
-        (checked : tree.checkNode assumed [rotation] visits node = true) =>
+        (checked : tree.checkNode assumed [rotation] visits node = true) perm reaches =>
       tree.checkNode_sound assumed_sound node [rotation] visits checked lipschitz origin contacted
-        used_valid
+        used_valid (List.nodup_singleton rotation) perm reaches standard
     rcases le_total (times rotation 1) (times rotation 0) with middle_first | edge_zero_first
     · refine sound first _ first_checked (by rw [single]; exact List.Perm.swap _ _ _) ?_
       exact ⟨_, (within 1).1, rfl, _, middle_first, rfl, _, ordered, rfl, (within 2).2⟩
@@ -693,29 +799,57 @@ theorem contacted_of_escapes (context : tree.checkContext = true)
   choose times chosen using each
   exact ⟨times, fun rotation rotation_valid => chosen rotation rotation_valid⟩
 
-/-- A checked root, given its assumed cuts, bounds Bellman's constant. -/
+/-- A checked root bounds every plan whose contacts it covers, walked either way. -/
+theorem target_le_of_contacted {assumed : List (List ℕ × List (ℕ × ℕ))}
+    (assumed_sound : ∀ pair ∈ assumed, tree.Sound pair.1 pair.2) {root : RotationNode}
+    (checked : tree.checkRoot assumed root = true) {γ : ℝ → ℂ} {length : ℝ}
+    {times : ℕ → ℕ → ℝ} (lipschitz : LipschitzWith 1 γ) (origin : γ 0 = 0)
+    (contacted : tree.Contacted γ length times)
+    (forward : tree.pruning = true → tree.Standard length times)
+    (backward : tree.pruning = true →
+      tree.Standard length fun rotation edge => length - times rotation edge) :
+    (tree.target : ℝ) ≤ length := by
+  obtain ⟨_, ahead⟩ :=
+    tree.root_bound assumed_sound lipschitz origin contacted forward root checked
+  rcases le_or_gt (times (rootRotation root) 0) (times (rootRotation root) 2)
+    with ordered | reversed
+  · exact ahead ordered
+  · obtain ⟨_, behind⟩ := tree.root_bound assumed_sound (reverse_lipschitz lipschitz length)
+      (by simp) (tree.contacted_reverse contacted) backward root checked
+    exact behind (by linarith)
+
+/-- A checked root, given its assumed cuts, bounds Bellman's constant; a
+pruning tree also needs `DequeHypothesis`. -/
 theorem target_le_of_checkRoot (context : tree.checkContext = true)
     (below : (tree.heightNum : ℝ) / tree.heightDen ≤ height)
     {assumed : List (List ℕ × List (ℕ × ℕ))}
     (assumed_sound : ∀ pair ∈ assumed, tree.Sound pair.1 pair.2) {root : RotationNode}
-    (checked : tree.checkRoot assumed root = true) :
+    (checked : tree.checkRoot assumed root = true)
+    (deque : tree.pruning = true → tree.DequeHypothesis := by
+      exact fun pruning => absurd pruning (by decide)) :
     (tree.target : ℝ) ≤ bellmanConstant := by
   refine le_csInf ⟨2, by norm_num, escapeLength_two⟩ ?_
   rintro length ⟨_, γ, lipschitz, origin, escapes⟩
-  obtain ⟨times, contacted⟩ := tree.contacted_of_escapes context below lipschitz origin escapes
-  obtain ⟨_, forward⟩ := tree.root_bound assumed_sound lipschitz origin contacted root checked
-  rcases le_or_gt (times (rootRotation root) 0) (times (rootRotation root) 2)
-    with ordered | reversed
-  · exact forward ordered
-  · obtain ⟨_, backward⟩ := tree.root_bound assumed_sound (reverse_lipschitz lipschitz length)
-      (by simp) (tree.contacted_reverse contacted) root checked
-    exact backward (by linarith)
+  cases pruning : tree.pruning
+  · have unpruned : ∀ {claim : Prop}, tree.pruning = true → claim := fun pruned =>
+      absurd (pruning.symm.trans pruned) (by decide)
+    obtain ⟨times, contacted⟩ := tree.contacted_of_escapes context below lipschitz origin escapes
+    exact tree.target_le_of_contacted assumed_sound checked lipschitz origin contacted unpruned
+      unpruned
+  · refine le_of_forall_pos_le_add fun slack positive => ?_
+    obtain ⟨standard, standardLength, times, standard_lipschitz, standard_origin, shorter,
+      contacted, forward, backward⟩ := deque pruning lipschitz origin escapes slack positive
+    have bound := tree.target_le_of_contacted assumed_sound checked standard_lipschitz
+      standard_origin contacted (fun _ => forward) fun _ => backward
+    linarith
 
 theorem target_le_bellmanConstant (checked : tree.check = true)
-    (below : (tree.heightNum : ℝ) / tree.heightDen ≤ height) :
+    (below : (tree.heightNum : ℝ) / tree.heightDen ≤ height)
+    (deque : tree.pruning = true → tree.DequeHypothesis := by
+      exact fun pruning => absurd pruning (by decide)) :
     (tree.target : ℝ) ≤ bellmanConstant := by
   simp only [check, Bool.and_eq_true] at checked
-  exact tree.target_le_of_checkRoot checked.1 below (assumed := []) (by simp) checked.2
+  exact tree.target_le_of_checkRoot checked.1 below (assumed := []) (by simp) checked.2 deque
 
 end RotationTree
 
