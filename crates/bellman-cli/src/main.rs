@@ -2,15 +2,17 @@
 
 mod certificate;
 
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use bellman_core::counterexample::{SearchConfig, search};
 use bellman_core::escape::{Placement, escapes, placement_grid};
 use bellman_core::geometry::{Point, Triangle};
+use bellman_core::lower_bound::exact::Rational;
 use bellman_core::lower_bound::exact::{ExactForest, rational_below};
 use bellman_core::lower_bound::proof::ProofLimits;
-use bellman_core::lower_bound::rotation_certificate;
+use bellman_core::lower_bound::rotation_certificate::{self, CertificateNode, RotationCertificate};
 use bellman_core::lower_bound::rotations::{RotationLimits, RotationOutcome, search_rotations};
 use bellman_core::lower_bound::search::{SearchLimits, search_lower_bound};
 use bellman_core::path::Polyline;
@@ -19,6 +21,7 @@ use bellman_core::worst_case::worst_case;
 use certificate::{CertificateRequest, certificate};
 use clap::{Parser, Subcommand};
 use rayon::prelude::*;
+use serde_json::json;
 
 #[derive(Parser)]
 #[command(about = "Bellman's lost-in-a-forest problem on the 80-80-20 triangle")]
@@ -40,10 +43,16 @@ enum Command {
         /// Trapping rotations tried per expansion (strong branching).
         #[arg(long, default_value_t = 1)]
         candidates: usize,
+        /// Keep only contact orders a shortest standard path can have.
+        #[arg(long)]
+        bitonic: bool,
         /// Build a rational certificate on a forest just inside the real one
         /// and check it exactly.
         #[arg(long)]
         exact: bool,
+        /// With `--exact`, write the certificate as JSON for the Lean generator.
+        #[arg(long)]
+        out: Option<PathBuf>,
     },
     /// Search a polyline of given length escaping every placement (exact worst case).
     Counterexample {
@@ -279,7 +288,7 @@ fn rotation_bound(limits: RotationLimits) -> Result<()> {
 /// Denominator of the exact target, rounded down from the requested one.
 const EXACT_TARGET_DENOMINATOR: i64 = 1_000_000;
 
-fn exact_rotation_bound(limits: RotationLimits) -> Result<()> {
+fn exact_rotation_bound(limits: RotationLimits, output: Option<&Path>) -> Result<()> {
     let forest = ExactForest::below_gibbs();
     let target = rational_below(limits.target, EXACT_TARGET_DENOMINATOR);
     let certificate = rotation_certificate::build(&forest, limits)?;
@@ -291,7 +300,48 @@ fn exact_rotation_bound(limits: RotationLimits) -> Result<()> {
     );
     rotation_certificate::verify(&certificate, &forest, &target)?;
     println!("exact bound {target} verified");
+    if let Some(output) = output {
+        let text =
+            serde_json::to_string(&rotation_certificate_json(&certificate, &forest, &target))?;
+        fs::write(output, text).with_context(|| format!("writing {}", output.display()))?;
+        println!("written {}", output.display());
+    }
     Ok(())
+}
+
+fn rotation_certificate_json(
+    certificate: &RotationCertificate,
+    forest: &ExactForest,
+    target: &Rational,
+) -> serde_json::Value {
+    let directions: Vec<serde_json::Value> = certificate
+        .directions
+        .iter()
+        .map(|direction| json!([direction.x.to_string(), direction.y.to_string()]))
+        .collect();
+    let nodes: Vec<serde_json::Value> = certificate
+        .nodes
+        .iter()
+        .map(|node| match node {
+            CertificateNode::Branch {
+                constraint,
+                children,
+            } => json!({ "branch": constraint, "children": children }),
+            CertificateNode::Leaf { multipliers } => json!({
+                "multipliers": multipliers
+                    .iter()
+                    .map(|(constraint, multiplier)| json!([constraint, multiplier.to_string()]))
+                    .collect::<Vec<_>>(),
+            }),
+        })
+        .collect();
+    json!({
+        "height": forest.height.to_string(),
+        "target": target.to_string(),
+        "directions": directions,
+        "nodes": nodes,
+        "bitonic": certificate.bitonic,
+    })
 }
 
 fn main() -> Result<()> {
@@ -300,15 +350,18 @@ fn main() -> Result<()> {
             target,
             node_budget,
             candidates,
+            bitonic,
             exact,
+            out,
         } => {
             let limits = RotationLimits {
                 target,
                 node_budget,
                 candidates,
+                bitonic,
             };
             if exact {
-                exact_rotation_bound(limits)
+                exact_rotation_bound(limits, out.as_deref())
             } else {
                 rotation_bound(limits)
             }

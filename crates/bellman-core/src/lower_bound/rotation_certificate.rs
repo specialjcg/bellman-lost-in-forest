@@ -8,6 +8,8 @@
 //! sequence, so the leaves cover every order in which a path meets contacts.
 
 use num_bigint::BigInt;
+use std::cmp::Ordering;
+
 use num_traits::{Signed, Zero};
 use rayon::prelude::*;
 use thiserror::Error;
@@ -15,8 +17,8 @@ use thiserror::Error;
 use super::exact::{ExactForest, ExactVector, Rational, pythagorean_direction, rational_nearest};
 use super::ordered::OrderedError;
 use super::rotations::{
-    Contact, RotationConstraint, RotationLimits, RotationOutcome, SearchNode, insertions,
-    root_sequences, run_search,
+    Branching, Contact, RotationConstraint, RotationLimits, RotationOutcome, SearchNode,
+    insertions, root_sequences, run_search, suffixes_are_arcs,
 };
 
 /// Denominator of the rounded multipliers, after scaling the largest to one.
@@ -41,6 +43,9 @@ pub struct RotationCertificate {
     pub directions: Vec<ExactVector>,
     /// Search tree, root first; a child always comes after its parent.
     pub nodes: Vec<CertificateNode>,
+    /// Branches keep only the insertions in deque order
+    /// ([`is_exact_deque_order`]), valid for shortest standard paths.
+    pub bitonic: bool,
 }
 
 impl RotationCertificate {
@@ -102,7 +107,12 @@ pub fn build(
         target: limits.target + TARGET_SAFETY,
         ..limits
     };
-    let (report, tree) = run_search(&forest.triangle(), &constraint_at, search_limits)?;
+    let (report, tree) = run_search(
+        &forest.triangle(),
+        &constraint_at,
+        search_limits,
+        Branching::Trapping,
+    )?;
     if report.outcome != RotationOutcome::Proved {
         return Err(CertificateError::NotProved(report.bound));
     }
@@ -131,6 +141,7 @@ pub fn build(
             .map(|constraint| pythagorean_direction(constraint.rotation))
             .collect(),
         nodes,
+        bitonic: limits.bitonic,
     })
 }
 
@@ -177,7 +188,7 @@ pub fn verify(
         double_area: forest.height.clone(),
         target_squared: target * target,
     };
-    leaves(certificate)?
+    leaves(certificate, &angular_ranks(&contacts))?
         .par_iter()
         .try_for_each(|leaf| leaf_check.check(leaf))
 }
@@ -190,7 +201,10 @@ struct Leaf<'a> {
 
 /// Every leaf with the contact sequence leading to it, after checking that
 /// each branch lists every insertion of a fresh constraint.
-fn leaves(certificate: &RotationCertificate) -> Result<Vec<Leaf<'_>>, CertificateError> {
+fn leaves<'a>(
+    certificate: &'a RotationCertificate,
+    ranks: &[[usize; 3]],
+) -> Result<Vec<Leaf<'a>>, CertificateError> {
     let mut found = Vec::new();
     let mut pending = vec![(0, Vec::new())];
     while let Some((id, sequence)) = pending.pop() {
@@ -212,11 +226,14 @@ fn leaves(certificate: &RotationCertificate) -> Result<Vec<Leaf<'_>>, Certificat
                     && sequence
                         .iter()
                         .all(|contact| contact.constraint != *constraint);
-                let merged = if id == 0 {
+                let mut merged = if id == 0 {
                     root_sequences(*constraint)
                 } else {
                     insertions(&sequence, *constraint)
                 };
+                if certificate.bitonic && is_fresh {
+                    merged.retain(|candidate| is_exact_deque_order(ranks, candidate));
+                }
                 if !is_fresh
                     || merged.len() != children.len()
                     || children.iter().any(|&child| child <= id)
@@ -228,6 +245,54 @@ fn leaves(certificate: &RotationCertificate) -> Result<Vec<Leaf<'_>>, Certificat
         }
     }
     Ok(found)
+}
+
+/// Rank of every contact direction in exact angular order, equal directions
+/// sharing a rank: ranked once, so each branch compares integers only.
+fn angular_ranks(contacts: &[[ExactVector; 3]]) -> Vec<[usize; 3]> {
+    let mut order: Vec<(usize, usize)> = (0..contacts.len())
+        .flat_map(|constraint| (0..3).map(move |edge| (constraint, edge)))
+        .collect();
+    let direction = |&(constraint, edge): &(usize, usize)| &contacts[constraint][edge];
+    order.sort_by(|left, right| angular_order(direction(left), direction(right)));
+    let mut ranks = vec![[0; 3]; contacts.len()];
+    let mut rank = 0;
+    for (position, entry) in order.iter().enumerate() {
+        if position > 0
+            && angular_order(direction(&order[position - 1]), direction(entry)) != Ordering::Equal
+        {
+            rank += 1;
+        }
+        ranks[entry.0][entry.1] = rank;
+    }
+    ranks
+}
+
+/// [`is_deque_order`](super::rotations) with directions ranked exactly.
+fn is_exact_deque_order(ranks: &[[usize; 3]], sequence: &[Contact]) -> bool {
+    let global: Vec<usize> = sequence
+        .iter()
+        .map(|contact| ranks[contact.constraint][contact.edge])
+        .collect();
+    let mut distinct = global.clone();
+    distinct.sort_unstable();
+    distinct.dedup();
+    let local: Vec<usize> = global
+        .iter()
+        .map(|rank| distinct.partition_point(|other| other < rank))
+        .collect();
+    suffixes_are_arcs(&local, distinct.len())
+}
+
+/// Order of polar angles in `[0, 2π)`, exact.
+fn angular_order(left: &ExactVector, right: &ExactVector) -> Ordering {
+    let lower_half = |vector: &ExactVector| {
+        !(vector.y.is_positive() || (vector.y.is_zero() && vector.x.is_positive()))
+    };
+    let cross = &left.x * &right.y - &left.y * &right.x;
+    lower_half(left)
+        .cmp(&lower_half(right))
+        .then_with(|| Rational::zero().cmp(&cross))
 }
 
 struct LeafCheck<'a> {
@@ -293,6 +358,7 @@ mod tests {
                 target: 1.0,
                 node_budget: 100_000,
                 candidates: 3,
+                bitonic: false,
             },
         )
         .expect("one is provable")
@@ -323,6 +389,78 @@ mod tests {
         let verdict = verify(&certificate, &ExactForest::below_gibbs(), &rational(2));
 
         assert!(matches!(verdict, Err(CertificateError::TooShort(_))));
+    }
+
+    fn pruned_certificate_of_three_halves() -> RotationCertificate {
+        build(
+            &ExactForest::below_gibbs(),
+            RotationLimits {
+                target: 1.5,
+                node_budget: 100_000,
+                candidates: 1,
+                bitonic: true,
+            },
+        )
+        .expect("three halves is provable with pruning")
+    }
+
+    #[test]
+    fn pruned_certificate_verifies() {
+        let certificate = pruned_certificate_of_three_halves();
+
+        let verdict = verify(
+            &certificate,
+            &ExactForest::below_gibbs(),
+            &Rational::new(BigInt::from(3), BigInt::from(2)),
+        );
+
+        assert!(verdict.is_ok(), "{verdict:?}");
+    }
+
+    #[test]
+    fn pruned_branches_are_rejected_without_the_pruning_rule() {
+        let mut certificate = pruned_certificate_of_three_halves();
+        certificate.bitonic = false;
+
+        let verdict = verify(
+            &certificate,
+            &ExactForest::below_gibbs(),
+            &Rational::new(BigInt::from(3), BigInt::from(2)),
+        );
+
+        assert!(matches!(verdict, Err(CertificateError::Malformed(_))));
+    }
+
+    fn unit(degrees: f64) -> ExactVector {
+        pythagorean_direction(degrees.to_radians())
+    }
+
+    #[test]
+    fn exact_order_rejects_a_suffix_that_is_not_an_arc() {
+        let contacts = [
+            [unit(0.0), unit(120.0), unit(240.0)],
+            [unit(60.0), unit(180.0), unit(300.0)],
+        ];
+        let sequence: Vec<Contact> = [(0, 0), (1, 1), (1, 0), (0, 1), (0, 2), (1, 2)]
+            .iter()
+            .map(|&(constraint, edge)| Contact { constraint, edge })
+            .collect();
+
+        assert!(!is_exact_deque_order(&angular_ranks(&contacts), &sequence));
+    }
+
+    #[test]
+    fn exact_order_accepts_a_cyclically_bitonic_order() {
+        let contacts = [
+            [unit(0.0), unit(120.0), unit(240.0)],
+            [unit(60.0), unit(180.0), unit(300.0)],
+        ];
+        let sequence: Vec<Contact> = [(0, 0), (1, 0), (1, 2), (0, 1), (0, 2), (1, 1)]
+            .iter()
+            .map(|&(constraint, edge)| Contact { constraint, edge })
+            .collect();
+
+        assert!(is_exact_deque_order(&angular_ranks(&contacts), &sequence));
     }
 
     #[test]
@@ -452,7 +590,7 @@ mod tests {
     fn leaf_count_matches_the_reached_leaves() {
         let certificate = certificate_of_one();
 
-        let reached = leaves(&certificate).expect("well formed").len();
+        let reached = leaves(&certificate, &[]).expect("well formed").len();
 
         assert_eq!(certificate.leaf_count(), reached);
     }

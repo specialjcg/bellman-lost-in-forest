@@ -24,7 +24,7 @@ use rayon::prelude::*;
 use super::ordered::OrderedError;
 use crate::geometry::{Point, Triangle};
 use crate::path::Polyline;
-use crate::worst_case::trapping_rotations;
+use crate::worst_case::{margin_at_rotation, trapping_rotations};
 
 /// Escape condition at one rotation: `Σ_i contacts[i]·q_i ≥ double_area`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -259,6 +259,44 @@ impl Triplets {
     }
 }
 
+/// Whether `sequence` may be the contact order of a standard path, one that is
+/// simple and visits the extreme points of its hull: every suffix of such an
+/// order covers a cyclic arc of support directions (cyclic bitonicity). Equal
+/// directions share a rank, so their contacts may be met in either order.
+pub(super) fn is_deque_order(constraints: &[RotationConstraint], sequence: &[Contact]) -> bool {
+    let angles: Vec<f64> = sequence
+        .iter()
+        .map(|contact| {
+            let direction = constraints[contact.constraint].contacts[contact.edge];
+            direction.y.atan2(direction.x)
+        })
+        .collect();
+    let mut distinct = angles.clone();
+    distinct.sort_by(f64::total_cmp);
+    distinct.dedup();
+    let ranks: Vec<usize> = angles
+        .iter()
+        .map(|angle| distinct.partition_point(|other| other < angle))
+        .collect();
+    suffixes_are_arcs(&ranks, distinct.len())
+}
+
+/// Whether every suffix of `ranks` covers a cyclic arc of `0..count`.
+pub(super) fn suffixes_are_arcs(ranks: &[usize], count: usize) -> bool {
+    let mut covered = vec![false; count];
+    ranks.iter().rev().all(|&rank| {
+        covered[rank] = true;
+        is_cyclic_arc(&covered)
+    })
+}
+
+fn is_cyclic_arc(covered: &[bool]) -> bool {
+    let starts = (0..covered.len())
+        .filter(|&index| !covered[index] && covered[(index + 1) % covered.len()])
+        .count();
+    starts <= 1
+}
+
 /// Every way to merge the three contacts of `constraint` into `sequence`.
 pub(super) fn insertions(sequence: &[Contact], constraint: usize) -> Vec<Vec<Contact>> {
     let mut merged = vec![sequence.to_vec()];
@@ -284,6 +322,8 @@ pub struct RotationLimits {
     /// Trapping rotations tried per expansion; the one whose weakest child is
     /// strongest is kept (strong branching).
     pub candidates: usize,
+    /// Keep only contact orders a standard path can have ([`is_deque_order`]).
+    pub bitonic: bool,
 }
 
 /// Minimal angle between two candidate rotations of one expansion.
@@ -402,8 +442,71 @@ pub fn search_rotations(
         forest,
         &|rotation| RotationConstraint::new(forest, rotation),
         limits,
+        Branching::Trapping,
     )
     .map(|(report, _)| report)
+}
+
+/// Branch and bound restricted to `atoms`: each branch adds the atom where its
+/// relaxed path is most trapped, so the bound is the best these rotations give.
+///
+/// # Errors
+/// Fails when a conic sub-problem cannot be solved.
+pub fn search_atoms(
+    forest: &Triangle,
+    atoms: &[f64],
+    limits: RotationLimits,
+) -> Result<RotationReport, OrderedError> {
+    run_search(
+        forest,
+        &|rotation| RotationConstraint::new(forest, rotation),
+        limits,
+        Branching::Atoms(atoms),
+    )
+    .map(|(report, _)| report)
+}
+
+/// Rotations a node may branch on.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Branching<'a> {
+    /// Wherever the relaxed path is most trapped.
+    Trapping,
+    /// Only these, each at most once along a branch; the first is the root.
+    Atoms(&'a [f64]),
+}
+
+impl Branching<'_> {
+    fn root(self) -> f64 {
+        match self {
+            Self::Trapping => 0.0,
+            Self::Atoms(atoms) => atoms.first().copied().unwrap_or_default(),
+        }
+    }
+
+    /// Up to `count` rotations trapping `path`, most trapped first.
+    fn trapping(self, path: &Polyline, forest: &Triangle, used: &[f64], count: usize) -> Vec<f64> {
+        match self {
+            Self::Trapping => trapping_rotations(path, forest, count, CANDIDATE_SEPARATION)
+                .into_iter()
+                .filter(|case| case.margin < -ESCAPE_TOLERANCE)
+                .map(|case| case.rotation)
+                .collect(),
+            Self::Atoms(atoms) => {
+                let mut trapped: Vec<(f64, f64)> = atoms
+                    .iter()
+                    .filter(|atom| !used.contains(atom))
+                    .map(|&atom| (margin_at_rotation(path, forest, atom), atom))
+                    .filter(|&(margin, _)| margin < -ESCAPE_TOLERANCE)
+                    .collect();
+                trapped.sort_by(|left, right| left.0.total_cmp(&right.0));
+                trapped
+                    .into_iter()
+                    .take(count)
+                    .map(|(_, atom)| atom)
+                    .collect()
+            }
+        }
+    }
 }
 
 /// [`search_rotations`] with constraints built by `constraint_at`, also
@@ -412,10 +515,11 @@ pub(super) fn run_search(
     forest: &Triangle,
     constraint_at: &dyn Fn(f64) -> RotationConstraint,
     limits: RotationLimits,
+    branching: Branching,
 ) -> Result<(RotationReport, RotationTree), OrderedError> {
     let double_area = double_area(forest);
     let mut tree = RotationTree {
-        constraints: vec![constraint_at(0.0)],
+        constraints: vec![constraint_at(branching.root())],
         nodes: vec![SearchNode::Open],
     };
     let mut open = BinaryHeap::new();
@@ -473,16 +577,12 @@ pub(super) fn run_search(
             );
             return Ok((report, tree));
         }
-        let trapping: Vec<f64> = trapping_rotations(
-            &path,
-            forest,
-            limits.candidates.max(1),
-            CANDIDATE_SEPARATION,
-        )
-        .into_iter()
-        .filter(|case| case.margin < -ESCAPE_TOLERANCE)
-        .map(|case| case.rotation)
-        .collect();
+        let used: Vec<f64> = node
+            .sequence
+            .iter()
+            .map(|contact| tree.constraints[contact.constraint].rotation)
+            .collect();
+        let trapping = branching.trapping(&path, forest, &used, limits.candidates.max(1));
         if trapping.is_empty() {
             let report = report(
                 RotationOutcome::Escapes(path),
@@ -496,7 +596,7 @@ pub(super) fn run_search(
         for rotation in trapping {
             tree.constraints.push(constraint_at(rotation));
             let added = tree.constraints.len() - 1;
-            let children = expand(&tree.constraints, &node, added, double_area)?;
+            let children = expand(&tree.constraints, &node, added, double_area, limits.bitonic)?;
             nodes += children.len();
             let weakest = children
                 .iter()
@@ -543,9 +643,11 @@ fn expand(
     node: &Node,
     added: usize,
     double_area: f64,
+    bitonic: bool,
 ) -> Result<Vec<Node>, OrderedError> {
     insertions(&node.sequence, added)
         .into_par_iter()
+        .filter(|sequence| !bitonic || is_deque_order(constraints, sequence))
         .map(|sequence| {
             let solution = solve_sequence(constraints, &sequence, double_area)?;
             // A child only adds constraints: the parent multipliers still hold.
@@ -617,6 +719,98 @@ mod tests {
         assert_eq!(merged.len(), 4 * 5 * 6);
     }
 
+    fn constraint_with_directions(degrees: [f64; 3]) -> RotationConstraint {
+        RotationConstraint {
+            rotation: 0.0,
+            contacts: degrees
+                .map(|angle: f64| Point::new(angle.to_radians().cos(), angle.to_radians().sin())),
+        }
+    }
+
+    fn contacts(pairs: &[(usize, usize)]) -> Vec<Contact> {
+        pairs
+            .iter()
+            .map(|&(constraint, edge)| Contact { constraint, edge })
+            .collect()
+    }
+
+    #[test]
+    fn accepts_a_cyclically_bitonic_contact_order() {
+        let constraints = [
+            constraint_with_directions([0.0, 120.0, 240.0]),
+            constraint_with_directions([60.0, 180.0, 300.0]),
+        ];
+        let sequence = contacts(&[(0, 0), (1, 0), (1, 2), (0, 1), (0, 2), (1, 1)]);
+
+        assert!(is_deque_order(&constraints, &sequence));
+    }
+
+    #[test]
+    fn rejects_a_suffix_that_is_not_an_arc_of_directions() {
+        let constraints = [
+            constraint_with_directions([0.0, 120.0, 240.0]),
+            constraint_with_directions([60.0, 180.0, 300.0]),
+        ];
+        let sequence = contacts(&[(0, 0), (1, 1), (1, 0), (0, 1), (0, 2), (1, 2)]);
+
+        assert!(!is_deque_order(&constraints, &sequence));
+    }
+
+    #[test]
+    fn equal_directions_may_be_visited_in_either_order() {
+        let constraints = [
+            constraint_with_directions([0.0, 120.0, 240.0]),
+            constraint_with_directions([120.0, 240.0, 0.0]),
+        ];
+        let sequence = contacts(&[(0, 0), (1, 1), (0, 1), (1, 0), (0, 2), (1, 2)]);
+
+        assert!(is_deque_order(&constraints, &sequence));
+    }
+
+    #[test]
+    fn single_atom_search_stops_at_the_altitude_onto_the_longest_side() {
+        let forest = forest();
+        let longest_side = forest.side_lengths().into_iter().fold(0.0, f64::max);
+
+        let report = search_atoms(
+            &forest,
+            &[0.3],
+            RotationLimits {
+                target: 2.0,
+                node_budget: 1_000,
+                candidates: 1,
+                bitonic: false,
+            },
+        )
+        .expect("solvable");
+
+        assert!((report.bound - double_area(&forest) / longest_side).abs() < TOLERANCE);
+    }
+
+    #[test]
+    fn atom_search_only_adds_atoms() {
+        let atoms = [0.0, 1.0, 2.0];
+
+        let report = search_atoms(
+            &forest(),
+            &atoms,
+            RotationLimits {
+                target: 2.0,
+                node_budget: 1_000,
+                candidates: 1,
+                bitonic: false,
+            },
+        )
+        .expect("solvable");
+
+        assert!(
+            report
+                .rotations
+                .iter()
+                .all(|rotation| atoms.contains(rotation))
+        );
+    }
+
     #[test]
     fn search_proves_one() {
         let report = search_rotations(
@@ -625,6 +819,7 @@ mod tests {
                 target: 1.0,
                 node_budget: 100_000,
                 candidates: 3,
+                bitonic: false,
             },
         )
         .expect("solvable");
@@ -640,6 +835,7 @@ mod tests {
                 target: 2.5,
                 node_budget: 2_000,
                 candidates: 3,
+                bitonic: false,
             },
         )
         .expect("solvable");

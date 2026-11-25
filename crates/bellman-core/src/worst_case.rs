@@ -129,6 +129,12 @@ pub fn worst_case(path: &Polyline, forest: &Triangle) -> WorstCase {
         })
 }
 
+/// Margin of `path` rotated by `rotation`, at its best translation.
+#[must_use]
+pub fn margin_at_rotation(path: &Polyline, forest: &Triangle, rotation: f64) -> f64 {
+    margin_at(path.vertices(), &edges(forest), rotation)
+}
+
 /// Margin at every breakpoint and at every interior minimum between them: the
 /// local minima over rotations are among these.
 fn candidate_cases(path: &Polyline, forest: &Triangle) -> Vec<WorstCase> {
