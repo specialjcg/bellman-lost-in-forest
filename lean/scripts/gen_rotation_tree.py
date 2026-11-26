@@ -80,6 +80,51 @@ def contact(heading, height_num, height_den, edge):
     return (a * wx + b * wy, a * wy - b * wx)
 
 
+def upper_half(vector):
+    x, y = vector
+    return y > 0 or (y == 0 and x > 0)
+
+
+def cross(left, right):
+    return left[0] * right[1] - left[1] * right[0]
+
+
+def angle_lt(left, right):
+    """Lean's `angleLt`."""
+    return ((upper_half(left) and not upper_half(right))
+            or (upper_half(left) == upper_half(right) and cross(left, right) > 0))
+
+
+def turns_before(base, left, right):
+    """Lean's `turnsBefore`."""
+    def relative(vector):
+        return (base[0] * vector[0] + base[1] * vector[1], cross(base, vector))
+    return angle_lt(relative(left), relative(right))
+
+
+def widen_arc(directions, low, high, direction):
+    """Lean's `widenArc`."""
+    if not turns_before(low, high, direction):
+        return (low, high)
+    if all(not (turns_before(low, high, other) and turns_before(low, other, direction))
+           for other in directions):
+        return (low, direction)
+    if all(not (turns_before(direction, direction, other) and turns_before(direction, other, low))
+           for other in directions):
+        return (direction, high)
+    return None
+
+
+def deque_ordered(directions):
+    """Lean's `dequeOrdered` on the contact directions of a visit order."""
+    arc = None
+    for direction in reversed(directions):
+        arc = (direction, direction) if arc is None else widen_arc(directions, *arc, direction)
+        if arc is None:
+            return False
+    return True
+
+
 class Emitter:
     def __init__(self, tree, name, cut_limit=None):
         self.name = name
@@ -89,6 +134,7 @@ class Emitter:
         height = Fraction(tree["height"])
         self.height_num, self.height_den = height.numerator, height.denominator
         self.headings = [heading_of(direction) for direction in tree["directions"]]
+        self.pruning = tree.get("bitonic", False)
         self.sizes = {}
         self.renumber = {}
         self.definitions = []
@@ -155,11 +201,20 @@ class Emitter:
             sys.exit(f"rotation {rotation} repeated below {visits}")
         index = self.index(rotation)
         expected = list(child_visits(visits, rotation))
-        if len(expected) != len(node["children"]):
-            sys.exit(f"node {node_id} has {len(node['children'])} children")
+        kept = [child_visit for child_visit in expected if self.is_kept(child_visit)]
+        if len(kept) != len(node["children"]):
+            sys.exit(f"node {node_id} has {len(node['children'])} children, {len(kept)} kept")
         children = [self.term(child, (rotation, *used), child_visit, top)
-                    for child, child_visit in zip(node["children"], expected)]
+                    for child, child_visit in zip(node["children"], kept)]
         return self.definition(index, children)
+
+    def is_kept(self, visits):
+        """Whether Lean's `childOrders` keeps `visits`."""
+        if not self.pruning:
+            return True
+        directions = [contact(self.headings[rotation], self.height_num, self.height_den, edge)
+                      for rotation, edge in visits]
+        return deque_ordered(directions)
 
     def definition(self, index, children):
         name = f"{self.name}Node{self.definition_count}"
@@ -198,6 +253,7 @@ def tree_definition(emitter, name, root):
         f"  target := {rational(emitter.target)}",
         f"  headings := [\n    {headings}]",
         f"  root := {root}",
+        *(["  pruning := true"] if emitter.pruning else []),
         "",
         f"theorem {name}_height : (({name}.heightNum : ℝ) / {name}.heightDen) ≤ height := by",
         f"  have below := gibbsHeight_le",
@@ -212,8 +268,10 @@ def tree_definition(emitter, name, root):
 
 def bound_theorem(emitter, name, have):
     target = emitter.target
+    hypothesis = f" (deque : {name}.DequeHypothesis)" if emitter.pruning else ""
+    have += " fun _ => deque" if emitter.pruning else ""
     return [
-        f"theorem {name}_bound : {real_literal(target)} ≤ bellmanConstant := by",
+        f"theorem {name}_bound{hypothesis} : {real_literal(target)} ≤ bellmanConstant := by",
         f"  have bound := {have}",
         f"  rw [show {name}.target = {rational(target)} from rfl,",
         f"    show (({rational(target)} : ℚ) : ℝ) = {real_literal(target)} by norm_num] at bound",
