@@ -324,6 +324,26 @@ def pack(cuts, limit):
     return parts
 
 
+def part_theorems(name, number, first_cut, checked):
+    """One kernel check per cut subtree, so the kernel cache of one never holds the next."""
+    lines = []
+    for offset, (used, visits, term) in enumerate(checked):
+        lines += [f"theorem {name}_cut{first_cut + offset} : "
+                  f"{name}.checkNode [] {used} {visits} {term} = true := by",
+                  "  decide +kernel", ""]
+    sound = "List.forall_mem_nil _"
+    for offset in reversed(range(len(checked))):
+        sound = (f"List.forall_mem_cons.mpr ⟨{name}.checkNode_sound (assumed := [])\n"
+                 f"      (List.forall_mem_nil _) _ _ _ {name}_cut{first_cut + offset},\n    {sound}⟩")
+    return lines + [
+        f"theorem {name}_part{number}_sound : ∀ pair ∈ {name}Cuts{number}, "
+        f"{name}.Sound pair.1 pair.2 := by",
+        f"  unfold {name}Cuts{number}",
+        f"  exact {sound}",
+        "", "end BellmanForest", "",
+    ]
+
+
 def write(path, lines):
     with open(path, "w") as target:
         target.write("\n".join(lines))
@@ -360,6 +380,7 @@ def split_files(path, name, limit, directory):
     ]
     write(os.path.join(directory, "Base.lean"), base)
 
+    first_cut = 0
     for number, part in enumerate(parts):
         lines = header([f"{module}.Base"],
                        f"lower bound {target}, part {number}: {len(part)} subtrees, "
@@ -367,17 +388,9 @@ def split_files(path, name, limit, directory):
         for _, _, _, definitions, _ in part:
             for definition in definitions:
                 lines += [definition, ""]
-        terms = ",\n    ".join(cut[4] for cut in part)
-        lines += [
-            f"noncomputable def {name}Nodes{number} : List RotationNode := [\n    {terms}]", "",
-            f"theorem {name}_part{number} : {name}.checkCuts {name}Cuts{number} "
-            f"{name}Nodes{number} = true := by",
-            "  decide +kernel", "",
-            f"theorem {name}_part{number}_sound : ∀ pair ∈ {name}Cuts{number}, "
-            f"{name}.Sound pair.1 pair.2 :=",
-            f"  {name}.sound_of_checkCuts _ _ {name}_part{number}",
-            "", "end BellmanForest", "",
-        ]
+        checked = [(emitter.lean_used(cut[0]), emitter.lean_visits(cut[1]), cut[4]) for cut in part]
+        lines += part_theorems(name, number, first_cut, checked)
+        first_cut += len(part)
         write(os.path.join(directory, f"Part{number}.lean"), lines)
 
     lines = header(bound_imports(emitter, [f"{module}.Part{number}" for number in range(len(parts))]),
