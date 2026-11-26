@@ -16,8 +16,8 @@ use std::collections::BinaryHeap;
 
 use clarabel::algebra::CscMatrix;
 use clarabel::solver::{
-    DefaultSettings, DefaultSolver, IPSolver, NonnegativeConeT, SecondOrderConeT, SolverStatus,
-    SupportedConeT,
+    DefaultSettingsBuilder, DefaultSolver, IPSolver, NonnegativeConeT, SecondOrderConeT,
+    SolverStatus, SupportedConeT,
 };
 use rayon::prelude::*;
 
@@ -90,10 +90,10 @@ pub fn solve_sequence(
 ) -> Result<RotationSolution, OrderedError> {
     let used: Vec<usize> = used_constraints(sequence);
     let problem = SequenceProblem::build(constraints, sequence, &used, double_area);
-    let settings = DefaultSettings {
-        verbose: false,
-        ..DefaultSettings::default()
-    };
+    let settings = DefaultSettingsBuilder::default()
+        .verbose(false)
+        .build()
+        .map_err(|error| OrderedError::Setup(error.to_string()))?;
     let mut solver = DefaultSolver::new(
         &CscMatrix::zeros((problem.variable_count, problem.variable_count)),
         &problem.objective,
@@ -429,6 +429,10 @@ impl Ord for Node {
 /// Margin below which the relaxed path is considered trapped somewhere.
 const ESCAPE_TOLERANCE: f64 = 1e-9;
 
+fn is_trapped(margin: f64) -> bool {
+    margin < -ESCAPE_TOLERANCE
+}
+
 /// Best-first branch and bound, each node adding the rotation where its
 /// relaxed path is most trapped.
 ///
@@ -488,7 +492,7 @@ impl Branching<'_> {
         match self {
             Self::Trapping => trapping_rotations(path, forest, count, CANDIDATE_SEPARATION)
                 .into_iter()
-                .filter(|case| case.margin < -ESCAPE_TOLERANCE)
+                .filter(|case| is_trapped(case.margin))
                 .map(|case| case.rotation)
                 .collect(),
             Self::Atoms(atoms) => {
@@ -496,7 +500,7 @@ impl Branching<'_> {
                     .iter()
                     .filter(|atom| !used.contains(atom))
                     .map(|&atom| (margin_at_rotation(path, forest, atom), atom))
-                    .filter(|&(margin, _)| margin < -ESCAPE_TOLERANCE)
+                    .filter(|&(margin, _)| is_trapped(margin))
                     .collect();
                 trapped.sort_by(|left, right| left.0.total_cmp(&right.0));
                 trapped
@@ -507,6 +511,11 @@ impl Branching<'_> {
             }
         }
     }
+}
+
+/// Strong branching keeps the rotation whose weakest child is strongest.
+fn improves_on(weakest: f64, strongest: Option<f64>) -> bool {
+    strongest.is_none_or(|best_weakest| weakest > best_weakest)
 }
 
 /// [`search_rotations`] with constraints built by `constraint_at`, also
@@ -562,12 +571,8 @@ pub(super) fn run_search(
             let report = report(RotationOutcome::Proved, bound, nodes, &tree.constraints);
             return Ok((report, tree));
         }
-        let first = node.waypoints[0];
-        let relative: Vec<Point> = node.waypoints[1..]
-            .iter()
-            .map(|point| *point - first)
-            .collect();
-        let path = Polyline::from_origin(&relative).expect("solver waypoints are finite");
+        let path =
+            Polyline::from_origin(&node.waypoints[1..]).expect("solver waypoints are finite");
         if nodes >= limits.node_budget {
             let report = report(
                 RotationOutcome::Exhausted(path),
@@ -602,10 +607,7 @@ pub(super) fn run_search(
                 .iter()
                 .map(|child| child.bound)
                 .fold(f64::INFINITY, f64::min);
-            if strongest
-                .as_ref()
-                .is_none_or(|(best_weakest, _, _)| weakest > *best_weakest)
-            {
+            if improves_on(weakest, strongest.as_ref().map(|(best, _, _)| *best)) {
                 strongest = Some((weakest, added, children));
             }
         }
