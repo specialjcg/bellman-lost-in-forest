@@ -231,13 +231,13 @@ noncomputable def rotation160Node15 : RotationNode := .branch 3 [
     rotation160Node13,
     rotation160Node14]
 
-noncomputable def rotation160Nodes1 : List RotationNode := [
-    rotation160Node15]
-
-theorem rotation160_part1 : rotation160.checkCuts rotation160Cuts1 rotation160Nodes1 = true := by
+theorem rotation160_cut1 : rotation160.checkNode [] [1, 0] [(1, 1), (0, 1), (0, 0), (1, 2), (1, 0), (0, 2)] rotation160Node15 = true := by
   decide +kernel
 
-theorem rotation160_part1_sound : ∀ pair ∈ rotation160Cuts1, rotation160.Sound pair.1 pair.2 :=
-  rotation160.sound_of_checkCuts _ _ rotation160_part1
+theorem rotation160_part1_sound : ∀ pair ∈ rotation160Cuts1, rotation160.Sound pair.1 pair.2 := by
+  unfold rotation160Cuts1
+  exact List.forall_mem_cons.mpr ⟨rotation160.checkNode_sound (assumed := [])
+      (List.forall_mem_nil _) _ _ _ rotation160_cut1,
+    List.forall_mem_nil _⟩
 
 end BellmanForest

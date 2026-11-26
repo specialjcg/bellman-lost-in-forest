@@ -221,16 +221,28 @@ noncomputable def rotation160Node189 : RotationNode := .branch 191 [
     .leaf 1854627706250816942265084744132838 [(0, 2907017745673299855558), (179, 322039599436969671655424), (191, 754866946205)],
     .leaf 1854626876891816751031177985510812 [(0, 2891019067528211096295), (179, 322039599436969671655424), (191, 754920734948)]]
 
-noncomputable def rotation160Nodes17 : List RotationNode := [
-    rotation160Node182,
-    rotation160Node187,
-    rotation160Node188,
-    rotation160Node189]
-
-theorem rotation160_part17 : rotation160.checkCuts rotation160Cuts17 rotation160Nodes17 = true := by
+theorem rotation160_cut77 : rotation160.checkNode [] [179, 0] [(179, 0), (0, 0), (179, 2), (0, 1), (179, 1), (0, 2)] rotation160Node182 = true := by
   decide +kernel
 
-theorem rotation160_part17_sound : ∀ pair ∈ rotation160Cuts17, rotation160.Sound pair.1 pair.2 :=
-  rotation160.sound_of_checkCuts _ _ rotation160_part17
+theorem rotation160_cut78 : rotation160.checkNode [] [179, 0] [(179, 0), (0, 0), (0, 1), (179, 2), (179, 1), (0, 2)] rotation160Node187 = true := by
+  decide +kernel
+
+theorem rotation160_cut79 : rotation160.checkNode [] [179, 0] [(179, 0), (0, 0), (0, 1), (179, 1), (179, 2), (0, 2)] rotation160Node188 = true := by
+  decide +kernel
+
+theorem rotation160_cut80 : rotation160.checkNode [] [179, 0] [(179, 0), (0, 0), (0, 1), (179, 1), (0, 2), (179, 2)] rotation160Node189 = true := by
+  decide +kernel
+
+theorem rotation160_part17_sound : ∀ pair ∈ rotation160Cuts17, rotation160.Sound pair.1 pair.2 := by
+  unfold rotation160Cuts17
+  exact List.forall_mem_cons.mpr ⟨rotation160.checkNode_sound (assumed := [])
+      (List.forall_mem_nil _) _ _ _ rotation160_cut77,
+    List.forall_mem_cons.mpr ⟨rotation160.checkNode_sound (assumed := [])
+      (List.forall_mem_nil _) _ _ _ rotation160_cut78,
+    List.forall_mem_cons.mpr ⟨rotation160.checkNode_sound (assumed := [])
+      (List.forall_mem_nil _) _ _ _ rotation160_cut79,
+    List.forall_mem_cons.mpr ⟨rotation160.checkNode_sound (assumed := [])
+      (List.forall_mem_nil _) _ _ _ rotation160_cut80,
+    List.forall_mem_nil _⟩⟩⟩⟩
 
 end BellmanForest

@@ -207,15 +207,23 @@ noncomputable def rotation160Node130 : RotationNode := .branch 132 [
     .leaf 1854627706250816942265084744132838 [(0, 2907017745673299855558), (110, 322039599436969671655424), (132, 754866946205)],
     .leaf 1854626876891816751031177985510812 [(0, 2891019067528211096295), (110, 322039599436969671655424), (132, 754920734948)]]
 
-noncomputable def rotation160Nodes11 : List RotationNode := [
-    rotation160Node124,
-    rotation160Node129,
-    rotation160Node130]
-
-theorem rotation160_part11 : rotation160.checkCuts rotation160Cuts11 rotation160Nodes11 = true := by
+theorem rotation160_cut55 : rotation160.checkNode [] [110, 0] [(110, 0), (0, 0), (0, 2), (110, 1), (110, 2), (0, 1)] rotation160Node124 = true := by
   decide +kernel
 
-theorem rotation160_part11_sound : ∀ pair ∈ rotation160Cuts11, rotation160.Sound pair.1 pair.2 :=
-  rotation160.sound_of_checkCuts _ _ rotation160_part11
+theorem rotation160_cut56 : rotation160.checkNode [] [110, 0] [(110, 0), (0, 0), (0, 2), (110, 1), (0, 1), (110, 2)] rotation160Node129 = true := by
+  decide +kernel
+
+theorem rotation160_cut57 : rotation160.checkNode [] [110, 0] [(110, 0), (0, 0), (0, 2), (110, 2), (0, 1), (110, 1)] rotation160Node130 = true := by
+  decide +kernel
+
+theorem rotation160_part11_sound : ∀ pair ∈ rotation160Cuts11, rotation160.Sound pair.1 pair.2 := by
+  unfold rotation160Cuts11
+  exact List.forall_mem_cons.mpr ⟨rotation160.checkNode_sound (assumed := [])
+      (List.forall_mem_nil _) _ _ _ rotation160_cut55,
+    List.forall_mem_cons.mpr ⟨rotation160.checkNode_sound (assumed := [])
+      (List.forall_mem_nil _) _ _ _ rotation160_cut56,
+    List.forall_mem_cons.mpr ⟨rotation160.checkNode_sound (assumed := [])
+      (List.forall_mem_nil _) _ _ _ rotation160_cut57,
+    List.forall_mem_nil _⟩⟩⟩
 
 end BellmanForest
