@@ -11,4 +11,18 @@ exclude_re = [
     "replace < with <= in tighten",
     # Distance exactly equal to DISTINCT_DISTANCE: measure zero.
     "replace < with <= in are_same",
+    # BinaryHeap only calls Ord::cmp on search nodes as well.
+    "impl PartialEq for Node",
+    # Subtracting each weighted contact negates every suffix sum, not its norm.
+    "rotations.rs:161:33: replace \\+ with - in certify",
+    # Extra steps after the last contact join free points, at zero length.
+    "rotations.rs:192:41: replace - with [+/] in SequenceProblem::build",
+    # Edges 0 and 2 always sit at distinct positions.
+    "rotations.rs:359:25: replace < with <= in root_sequences",
+    # Also pairing each vertex with itself only adds zero differences, skipped.
+    "worst_case.rs:73:39: replace \\+ with \\* in breakpoints",
+    # Both orthogonal rotations are pushed, so ±π/2 and ±π give the same angles
+    # modulo 2π.
+    "worst_case.rs:81:66: replace \\+ with - in breakpoints",
+    "worst_case.rs:83:51: replace \\+ with - in breakpoints",
 ]

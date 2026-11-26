@@ -222,6 +222,21 @@ mod tests {
     }
 
     #[test]
+    fn margin_at_the_worst_rotation_is_the_worst_margin() {
+        let forest = Triangle::gibbs_80_80_20();
+        let candidate = path(&[(0.7, 0.1), (0.9, 0.8), (0.2, 1.1)]);
+        let worst = worst_case(&candidate, &forest);
+
+        let margin = margin_at_rotation(&candidate, &forest, worst.rotation);
+
+        assert!(
+            (margin - worst.margin).abs() < 1e-12,
+            "{margin} vs {}",
+            worst.margin
+        );
+    }
+
+    #[test]
     fn does_not_depend_on_path_orientation() {
         let forest = Triangle::gibbs_80_80_20();
         let waypoints = [(0.7, 0.1), (0.9, 0.8), (0.2, 1.1)];
@@ -237,6 +252,27 @@ mod tests {
         let turned = worst_case(&path(&rotated), &forest);
 
         assert!((original.margin - turned.margin).abs() < 1e-12);
+    }
+
+    #[test]
+    fn is_never_above_a_dense_rotation_sweep() {
+        let forest = Triangle::gibbs_80_80_20();
+        let candidate = path(&[(0.3, 0.7), (0.5, -0.8)]);
+        let steps = 20_000;
+
+        let worst = worst_case(&candidate, &forest);
+
+        let swept_minimum = (0..steps)
+            .map(|step| {
+                let rotation = TAU * f64::from(step) / f64::from(steps);
+                margin_at_rotation(&candidate, &forest, rotation)
+            })
+            .fold(f64::INFINITY, f64::min);
+        assert!(
+            worst.margin <= swept_minimum + 1e-12,
+            "{} above {swept_minimum}",
+            worst.margin
+        );
     }
 
     fn angular_distance(first: f64, second: f64) -> f64 {
