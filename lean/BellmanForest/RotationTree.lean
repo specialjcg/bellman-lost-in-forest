@@ -22,7 +22,7 @@ backwards meets the same contact points in the reverse order.
 A pruning tree drops the children whose contact order is not a deque order,
 one whose every suffix meets a cyclic arc of directions. Its bound then rests
 on `DequeHypothesis`, Lemma A.2: shortest plans meet their contacts in deque
-order.
+order, proved as `dequeHypothesis` in `Standard/Deque.lean`.
 -/
 
 open Real
@@ -497,7 +497,7 @@ def Standard (length : ℝ) (times : ℕ → ℕ → ℝ) : Prop :=
     Reaches (fun item time => time = times item.1 item.2) 0 length visits →
     tree.dequeOrdered visits = true
 
-/-- Lemma A.2, assumed: at an arbitrarily small cost, an escaping plan gives
+/-- Lemma A.2, proved in `Standard/Deque.lean`: at an arbitrarily small cost, an escaping plan gives
 way to one with contact times in deque order, walked either way. -/
 def DequeHypothesis : Prop :=
   ∀ ⦃γ : ℝ → ℂ⦄ ⦃length : ℝ⦄, LipschitzWith 1 γ → γ 0 = 0 → Escapes γ length →
