@@ -395,49 +395,27 @@ def checkLeaf (used : List ℕ) (visits : List (ℕ × ℕ)) (radius : ℕ)
 
 end RotationTree
 
-/-- Positions `(p₀, p₁, p₂)` of the contacts of edges 0, 1, 2 inserted one
-after the other into `length` contacts, numbered `(p₀(n+2) + p₁)(n+3) + p₂`. -/
-def insertionIndex (length first second third : ℕ) : ℕ :=
-  (first * (length + 2) + second) * (length + 3) + third
+/-- `item` inserted into `items` at each position, front first. -/
+def insertions {α : Type*} (item : α) : List α → List (List α)
+  | [] => [[item]]
+  | head :: rest => (item :: head :: rest) :: (insertions item rest).map (head :: ·)
 
-def childVisits (visits : List (ℕ × ℕ)) (rotation index : ℕ) : List (ℕ × ℕ) :=
-  let rest := index / (visits.length + 3)
-  ((visits.insertIdx (rest / (visits.length + 2)) (rotation, 0)).insertIdx
-    (rest % (visits.length + 2)) (rotation, 1)).insertIdx (index % (visits.length + 3))
-    (rotation, 2)
+theorem mem_insertions {α : Type*} (item : α) :
+    ∀ (items : List α) {position : ℕ}, position ≤ items.length →
+      items.insertIdx position item ∈ insertions item items
+  | [], 0, _ => by simp [insertions]
+  | head :: rest, 0, _ => by simp [insertions]
+  | head :: rest, position + 1, inside => by
+    simp only [List.insertIdx_succ_cons, insertions, List.mem_cons, List.mem_map]
+    exact Or.inr ⟨_, mem_insertions item rest (by simpa using inside), rfl⟩
 
-theorem childVisits_insertionIndex (visits : List (ℕ × ℕ)) (rotation : ℕ) {first second third : ℕ}
-    (second_small : second < visits.length + 2) (third_small : third < visits.length + 3) :
-    childVisits visits rotation (insertionIndex visits.length first second third) =
-      ((visits.insertIdx first (rotation, 0)).insertIdx second (rotation, 1)).insertIdx third
-        (rotation, 2) := by
-  have third_pos : 0 < visits.length + 3 := by omega
-  have second_pos : 0 < visits.length + 2 := by omega
-  have rest : insertionIndex visits.length first second third / (visits.length + 3) =
-      first * (visits.length + 2) + second := by
-    rw [insertionIndex, add_comm, Nat.add_mul_div_right _ _ third_pos, Nat.div_eq_of_lt third_small,
-      zero_add]
-  have last : insertionIndex visits.length first second third % (visits.length + 3) = third := by
-    rw [insertionIndex, add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt third_small]
-  have middle : (first * (visits.length + 2) + second) % (visits.length + 2) = second := by
-    rw [add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt second_small]
-  have front : (first * (visits.length + 2) + second) / (visits.length + 2) = first := by
-    rw [add_comm, Nat.add_mul_div_right _ _ second_pos, Nat.div_eq_of_lt second_small, zero_add]
-  simp only [childVisits, rest, last, middle, front]
-
-theorem insertionIndex_lt {length first second third : ℕ} (first_small : first ≤ length)
-    (second_small : second ≤ length + 1) (third_small : third ≤ length + 2) :
-    insertionIndex length first second third < (length + 1) * (length + 2) * (length + 3) := by
-  unfold insertionIndex
-  have inner : first * (length + 2) + second < (length + 1) * (length + 2) := by nlinarith
-  nlinarith
-
-/-- Contact orders of the children of a node met as `visits`, adding `rotation`,
-in index order; a pruning tree keeps the deque orders only. -/
+/-- Contact orders of the children of a node met as `visits`, adding `rotation`
+with edge 0, then 1, then 2 inserted front first; a pruning tree keeps the
+deque orders only. -/
 def RotationTree.childOrders (tree : RotationTree) (visits : List (ℕ × ℕ)) (rotation : ℕ) :
     List (List (ℕ × ℕ)) :=
-  let orders := (List.range ((visits.length + 1) * (visits.length + 2) * (visits.length + 3))).map
-    (childVisits visits rotation)
+  let orders := (insertions (rotation, 0) visits).flatMap fun first =>
+    (insertions (rotation, 1) first).flatMap (insertions (rotation, 2))
   if tree.pruning then orders.filter tree.dequeOrdered else orders
 
 mutual
@@ -638,6 +616,11 @@ theorem checkNode_sound {assumed : List (List ℕ × List (ℕ × ℕ))}
     have first_length := List.length_insertIdx_of_le_length first_small (rotation, 0)
     have second_length := List.length_insertIdx_of_le_length (i := second)
       (as := visits.insertIdx first (rotation, 0)) second_small (rotation, 1)
+    have candidate : ((visits.insertIdx first (rotation, 0)).insertIdx second (rotation, 1)).insertIdx
+        third (rotation, 2) ∈ (insertions (rotation, 0) visits).flatMap fun first =>
+          (insertions (rotation, 1) first).flatMap (insertions (rotation, 2)) :=
+      List.mem_flatMap.mpr ⟨_, mem_insertions _ visits first_small,
+        List.mem_flatMap.mpr ⟨_, mem_insertions _ _ second_small, mem_insertions _ _ third_small⟩⟩
     replace second_small : second ≤ visits.length + 1 := by omega
     replace third_small : third ≤ visits.length + 2 := by omega
     have child_valid : ∀ other ∈ rotation :: used, other < tree.headings.length := by
@@ -647,12 +630,6 @@ theorem checkNode_sound {assumed : List (List ℕ × List (ℕ × ℕ))}
       · exact used_valid other earlier
     have child_distinct : (rotation :: used).Nodup := List.nodup_cons.mpr ⟨fresh, distinct⟩
     have child_perm := triples_insert perm rotation first_small second_small third_small
-    have candidate : ((visits.insertIdx first (rotation, 0)).insertIdx second (rotation, 1)).insertIdx
-        third (rotation, 2) ∈ (List.range ((visits.length + 1) * (visits.length + 2) *
-          (visits.length + 3))).map (childVisits visits rotation) :=
-      List.mem_map.mpr ⟨insertionIndex visits.length first second third,
-        List.mem_range.mpr (insertionIndex_lt first_small second_small third_small),
-        childVisits_insertionIndex visits rotation (by omega) (by omega)⟩
     have member : ((visits.insertIdx first (rotation, 0)).insertIdx second (rotation, 1)).insertIdx
         third (rotation, 2) ∈ tree.childOrders visits rotation := by
       unfold childOrders
