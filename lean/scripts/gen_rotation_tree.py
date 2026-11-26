@@ -266,12 +266,16 @@ def tree_definition(emitter, name, root):
     ]
 
 
-def bound_theorem(emitter, name, have):
+def bound_imports(emitter, imports):
+    return [*imports, "BellmanForest.Standard.Deque"] if emitter.pruning else imports
+
+
+def bound_theorem(emitter, name, have, context):
     target = emitter.target
-    hypothesis = f" (deque : {name}.DequeHypothesis)" if emitter.pruning else ""
-    have += " fun _ => deque" if emitter.pruning else ""
+    if emitter.pruning:
+        have += f" fun _ =>\n    RotationTree.dequeHypothesis {context} {name}_height"
     return [
-        f"theorem {name}_bound{hypothesis} : {real_literal(target)} ≤ bellmanConstant := by",
+        f"theorem {name}_bound : {real_literal(target)} ≤ bellmanConstant := by",
         f"  have bound := {have}",
         f"  rw [show {name}.target = {rational(target)} from rfl,",
         f"    show (({rational(target)} : ℚ) : ℝ) = {real_literal(target)} by norm_num] at bound",
@@ -297,7 +301,7 @@ def single_file(path, name):
     tree = load(path)
     emitter = Emitter(tree, name)
     root = emitter.root()
-    lines = header(["BellmanForest.RotationTree"],
+    lines = header(bound_imports(emitter, ["BellmanForest.RotationTree"]),
                    f"lower bound {float(emitter.target)},\n"
                    f"{len(tree['nodes'])} nodes, {len(emitter.renumber)} rotations.")
     for definition in emitter.definitions:
@@ -305,7 +309,8 @@ def single_file(path, name):
     lines += tree_definition(emitter, name, root)
     lines += [f"theorem {name}_checked : {name}.check = true := by decide +kernel", ""]
     lines += bound_theorem(
-        emitter, name, f"{name}.target_le_bellmanConstant {name}_checked {name}_height")
+        emitter, name, f"{name}.target_le_bellmanConstant {name}_checked {name}_height",
+        f"(RotationTree.checkContext_of_check {name}_checked)")
     print("\n".join(lines))
 
 
@@ -375,7 +380,7 @@ def split_files(path, name, limit, directory):
         ]
         write(os.path.join(directory, f"Part{number}.lean"), lines)
 
-    lines = header([f"{module}.Part{number}" for number in range(len(parts))],
+    lines = header(bound_imports(emitter, [f"{module}.Part{number}" for number in range(len(parts))]),
                    f"lower bound {target}, assembled from its parts.")
     sound = f"{name}_part{len(parts) - 1}_sound"
     for number in reversed(range(len(parts) - 1)):
@@ -388,7 +393,7 @@ def split_files(path, name, limit, directory):
     lines += bound_theorem(
         emitter, name,
         f"{name}.target_le_of_checkRoot {name}_context {name}_height\n"
-        f"    {name}_cuts_sound {name}_top")
+        f"    {name}_cuts_sound {name}_top", f"{name}_context")
     write(os.path.join(directory, "Bound.lean"), lines)
     print(f"{len(emitter.cuts)} cuts, {len(parts)} parts, top "
           f"{len(tree['nodes']) - sum(cut[2] for cut in emitter.cuts)} nodes", file=sys.stderr)
