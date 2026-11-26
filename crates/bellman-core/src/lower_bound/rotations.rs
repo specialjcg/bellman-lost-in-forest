@@ -16,8 +16,8 @@ use std::collections::BinaryHeap;
 
 use clarabel::algebra::CscMatrix;
 use clarabel::solver::{
-    DefaultSettings, DefaultSolver, IPSolver, NonnegativeConeT, SecondOrderConeT, SolverStatus,
-    SupportedConeT,
+    DefaultSettingsBuilder, DefaultSolver, IPSolver, NonnegativeConeT, SecondOrderConeT,
+    SolverStatus, SupportedConeT,
 };
 use rayon::prelude::*;
 
@@ -90,10 +90,10 @@ pub fn solve_sequence(
 ) -> Result<RotationSolution, OrderedError> {
     let used: Vec<usize> = used_constraints(sequence);
     let problem = SequenceProblem::build(constraints, sequence, &used, double_area);
-    let settings = DefaultSettings {
-        verbose: false,
-        ..DefaultSettings::default()
-    };
+    let settings = DefaultSettingsBuilder::default()
+        .verbose(false)
+        .build()
+        .map_err(|error| OrderedError::Setup(error.to_string()))?;
     let mut solver = DefaultSolver::new(
         &CscMatrix::zeros((problem.variable_count, problem.variable_count)),
         &problem.objective,
@@ -429,6 +429,10 @@ impl Ord for Node {
 /// Margin below which the relaxed path is considered trapped somewhere.
 const ESCAPE_TOLERANCE: f64 = 1e-9;
 
+fn is_trapped(margin: f64) -> bool {
+    margin < -ESCAPE_TOLERANCE
+}
+
 /// Best-first branch and bound, each node adding the rotation where its
 /// relaxed path is most trapped.
 ///
@@ -488,7 +492,7 @@ impl Branching<'_> {
         match self {
             Self::Trapping => trapping_rotations(path, forest, count, CANDIDATE_SEPARATION)
                 .into_iter()
-                .filter(|case| case.margin < -ESCAPE_TOLERANCE)
+                .filter(|case| is_trapped(case.margin))
                 .map(|case| case.rotation)
                 .collect(),
             Self::Atoms(atoms) => {
@@ -496,7 +500,7 @@ impl Branching<'_> {
                     .iter()
                     .filter(|atom| !used.contains(atom))
                     .map(|&atom| (margin_at_rotation(path, forest, atom), atom))
-                    .filter(|&(margin, _)| margin < -ESCAPE_TOLERANCE)
+                    .filter(|&(margin, _)| is_trapped(margin))
                     .collect();
                 trapped.sort_by(|left, right| left.0.total_cmp(&right.0));
                 trapped
@@ -507,6 +511,11 @@ impl Branching<'_> {
             }
         }
     }
+}
+
+/// Strong branching keeps the rotation whose weakest child is strongest.
+fn improves_on(weakest: f64, strongest: Option<f64>) -> bool {
+    strongest.is_none_or(|best_weakest| weakest > best_weakest)
 }
 
 /// [`search_rotations`] with constraints built by `constraint_at`, also
@@ -562,12 +571,8 @@ pub(super) fn run_search(
             let report = report(RotationOutcome::Proved, bound, nodes, &tree.constraints);
             return Ok((report, tree));
         }
-        let first = node.waypoints[0];
-        let relative: Vec<Point> = node.waypoints[1..]
-            .iter()
-            .map(|point| *point - first)
-            .collect();
-        let path = Polyline::from_origin(&relative).expect("solver waypoints are finite");
+        let path =
+            Polyline::from_origin(&node.waypoints[1..]).expect("solver waypoints are finite");
         if nodes >= limits.node_budget {
             let report = report(
                 RotationOutcome::Exhausted(path),
@@ -602,10 +607,7 @@ pub(super) fn run_search(
                 .iter()
                 .map(|child| child.bound)
                 .fold(f64::INFINITY, f64::min);
-            if strongest
-                .as_ref()
-                .is_none_or(|(best_weakest, _, _)| weakest > *best_weakest)
-            {
+            if improves_on(weakest, strongest.as_ref().map(|(best, _, _)| *best)) {
                 strongest = Some((weakest, added, children));
             }
         }
@@ -711,6 +713,95 @@ mod tests {
     }
 
     #[test]
+    fn certified_bound_does_not_depend_on_the_multiplier_scale() {
+        let forest = forest();
+        let constraints = [
+            RotationConstraint::new(&forest, 0.0),
+            RotationConstraint::new(&forest, 1.0),
+        ];
+        let sequence = &insertions(&insertions(&[], 0)[2], 1)[17];
+        let used = used_constraints(sequence);
+        let multipliers = [0.4, 0.7];
+        let tripled = multipliers.map(|multiplier| 3.0 * multiplier);
+
+        let original = certify(&constraints, sequence, &used, &multipliers, 1.0);
+        let scaled = certify(&constraints, sequence, &used, &tripled, 1.0);
+
+        assert!(
+            (original - scaled).abs() < TOLERANCE,
+            "{original} vs {scaled}"
+        );
+    }
+
+    #[test]
+    fn solved_path_meets_every_contact_constraint() {
+        let forest = forest();
+        let area = double_area(&forest);
+        let constraints = [
+            RotationConstraint::new(&forest, 0.0),
+            RotationConstraint::new(&forest, 1.0),
+        ];
+        let sequence = &insertions(&insertions(&[], 0)[2], 1)[17];
+
+        let solution = solve_sequence(&constraints, sequence, area).expect("solvable");
+
+        let reached = |constraint: usize| -> f64 {
+            sequence
+                .iter()
+                .zip(&solution.waypoints)
+                .filter(|(contact, _)| contact.constraint == constraint)
+                .map(|(contact, point)| constraints[constraint].contacts[contact.edge].dot(*point))
+                .sum()
+        };
+        assert!((0..constraints.len()).all(|constraint| reached(constraint) >= area - TOLERANCE));
+    }
+
+    #[test]
+    fn root_keeps_the_orders_with_edge_zero_before_edge_two() {
+        let edge_orders: Vec<Vec<usize>> = root_sequences(0)
+            .iter()
+            .map(|sequence| sequence.iter().map(|contact| contact.edge).collect())
+            .collect();
+
+        assert_eq!(edge_orders.len(), 3);
+        assert!(edge_orders.iter().all(|edges| {
+            let position = |edge| edges.iter().position(|&other| other == edge);
+            position(0) < position(2)
+        }));
+    }
+
+    #[test]
+    fn strictly_stronger_branching_replaces_the_best() {
+        assert!(improves_on(0.6, Some(0.5)));
+    }
+
+    #[test]
+    fn tied_branching_keeps_the_best() {
+        assert!(!improves_on(0.5, Some(0.5)));
+    }
+
+    #[test]
+    fn weaker_branching_keeps_the_best() {
+        assert!(!improves_on(0.4, Some(0.5)));
+    }
+
+    #[test]
+    fn root_children_count_against_the_node_budget() {
+        let report = search_rotations(
+            &forest(),
+            RotationLimits {
+                target: 2.0,
+                node_budget: 3,
+                candidates: 1,
+                bitonic: false,
+            },
+        )
+        .expect("solvable");
+
+        assert_eq!(report.nodes, 3);
+    }
+
+    #[test]
     fn merges_three_contacts_in_every_way() {
         let base = insertions(&[], 0)[0].clone();
 
@@ -809,6 +900,55 @@ mod tests {
                 .iter()
                 .all(|rotation| atoms.contains(rotation))
         );
+    }
+
+    #[test]
+    fn margin_at_the_escape_tolerance_is_not_trapped() {
+        assert!(!is_trapped(-ESCAPE_TOLERANCE));
+    }
+
+    #[test]
+    fn margin_beyond_the_escape_tolerance_is_trapped() {
+        assert!(is_trapped(-2.0 * ESCAPE_TOLERANCE));
+    }
+
+    fn gibbs_atoms() -> Vec<f64> {
+        [
+            0.0_f64, 20.0, 100.0, 120.0, 140.0, 220.0, 240.0, 260.0, 340.0,
+        ]
+        .iter()
+        .map(|degrees| degrees.to_radians())
+        .collect()
+    }
+
+    #[test]
+    fn tight_path_is_not_trapped_anywhere() {
+        let gibbs = Polyline::gibbs_conjecture();
+
+        let trapping = Branching::Trapping.trapping(&gibbs, &forest(), &[], 3);
+
+        assert!(trapping.is_empty(), "{trapping:?}");
+    }
+
+    #[test]
+    fn tight_path_is_not_trapped_at_its_atoms() {
+        let gibbs = Polyline::gibbs_conjecture();
+        let atoms = gibbs_atoms();
+
+        let trapping = Branching::Atoms(&atoms).trapping(&gibbs, &forest(), &[], 9);
+
+        assert!(trapping.is_empty(), "{trapping:?}");
+    }
+
+    #[test]
+    fn short_segment_is_trapped_at_every_unused_atom() {
+        let segment = Polyline::from_origin(&[Point::new(0.5, 0.0)]).expect("valid");
+        let atoms = [0.0, 1.0, 2.0];
+
+        let mut trapping = Branching::Atoms(&atoms).trapping(&segment, &forest(), &[1.0], 3);
+        trapping.sort_by(f64::total_cmp);
+
+        assert_eq!(trapping, vec![0.0, 2.0]);
     }
 
     #[test]

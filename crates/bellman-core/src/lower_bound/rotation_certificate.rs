@@ -615,4 +615,47 @@ mod tests {
 
         assert!(matches!(verdict, Err(CertificateError::Malformed(_))));
     }
+
+    #[test]
+    fn largest_multiplier_becomes_one() {
+        let scaled = rational_multipliers(vec![(1, 1.0), (0, 2.0)]);
+
+        assert_eq!(
+            scaled,
+            vec![
+                (0, rational(1)),
+                (1, Rational::new(BigInt::from(1), BigInt::from(2)))
+            ]
+        );
+    }
+
+    #[test]
+    fn angular_order_starts_at_the_positive_x_axis() {
+        let east = ExactVector::new(rational(1), Rational::zero());
+        let west = ExactVector::new(rational(-1), Rational::zero());
+
+        assert_eq!(angular_order(&east, &west), Ordering::Less);
+    }
+
+    #[test]
+    fn search_must_clear_the_target_by_the_safety_margin() {
+        let limits = |target: f64| RotationLimits {
+            target,
+            node_budget: 1,
+            candidates: 1,
+            bitonic: false,
+        };
+        let Err(CertificateError::NotProved(root_bound)) =
+            build(&ExactForest::below_gibbs(), limits(2.0))
+        else {
+            panic!("a single node cannot prove two");
+        };
+
+        let verdict = build(
+            &ExactForest::below_gibbs(),
+            limits(root_bound - TARGET_SAFETY / 2.0),
+        );
+
+        assert!(matches!(verdict, Err(CertificateError::NotProved(_))));
+    }
 }

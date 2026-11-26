@@ -4,9 +4,11 @@
 //! triangle form a homothet of the triangle, whose inradius is the deepest the
 //! path can stay. Summing the three edge constraints weighted by the side
 //! lengths (whose weighted outward normals cancel) gives that inradius in closed
-//! form from the support function of the path. Only the rotation is left, and
-//! between the angles where a support vertex changes the margin is a sinusoid,
-//! so its minimum is found exactly.
+//! form from the support function of the path. Only the rotation is left.
+//! Between the angles where a support vertex changes, the weighted support sum
+//! is a pure sinusoid `f` with `f'' = -f`, and `f ≥ 0` by subadditivity of the
+//! support function since the weighted normals cancel: the margin is concave
+//! there, so its minima lie at those angles.
 
 use std::f64::consts::{PI, TAU};
 
@@ -86,33 +88,6 @@ fn breakpoints(vertices: &[Point], edges: &[Edge]) -> Vec<f64> {
     angles
 }
 
-/// Critical rotation of the sinusoid followed on `[low, high]` when each edge
-/// keeps the support vertex it has at the middle of the interval.
-fn interior_minimum(vertices: &[Point], edges: &[Edge], low: f64, high: f64) -> Option<f64> {
-    let middle = (low + high) / 2.0;
-    let (cosine_weight, sine_weight) =
-        edges
-            .iter()
-            .fold((0.0, 0.0), |(cosine_sum, sine_sum), edge| {
-                let support = vertices
-                    .iter()
-                    .copied()
-                    .max_by(|left, right| {
-                        let left_value = left.rotated(middle).dot(edge.normal);
-                        let right_value = right.rotated(middle).dot(edge.normal);
-                        left_value.total_cmp(&right_value)
-                    })
-                    .unwrap_or(Point::ORIGIN);
-                let quarter_turned = Point::new(-support.y, support.x);
-                (
-                    cosine_sum + edge.length * support.dot(edge.normal),
-                    sine_sum + edge.length * quarter_turned.dot(edge.normal),
-                )
-            });
-    let minimum = normalized(sine_weight.atan2(cosine_weight) + PI);
-    (minimum > low && minimum < high).then_some(minimum)
-}
-
 /// Exact worst placement of `path` in `forest`, over all rotations and all
 /// translations.
 ///
@@ -135,19 +110,12 @@ pub fn margin_at_rotation(path: &Polyline, forest: &Triangle, rotation: f64) -> 
     margin_at(path.vertices(), &edges(forest), rotation)
 }
 
-/// Margin at every breakpoint and at every interior minimum between them: the
-/// local minima over rotations are among these.
+/// Margin at every breakpoint: the local minima over rotations are among these.
 fn candidate_cases(path: &Polyline, forest: &Triangle) -> Vec<WorstCase> {
     let vertices = path.vertices();
     let edges = edges(forest);
-    let angles = breakpoints(vertices, &edges);
-    angles
-        .windows(2)
-        .flat_map(|interval| {
-            let [low, high] = [interval[0], interval[1]];
-            [Some(low), interior_minimum(vertices, &edges, low, high)]
-        })
-        .flatten()
+    breakpoints(vertices, &edges)
+        .into_iter()
         .map(|rotation| WorstCase {
             rotation,
             margin: margin_at(vertices, &edges, rotation),
@@ -254,6 +222,21 @@ mod tests {
     }
 
     #[test]
+    fn margin_at_the_worst_rotation_is_the_worst_margin() {
+        let forest = Triangle::gibbs_80_80_20();
+        let candidate = path(&[(0.7, 0.1), (0.9, 0.8), (0.2, 1.1)]);
+        let worst = worst_case(&candidate, &forest);
+
+        let margin = margin_at_rotation(&candidate, &forest, worst.rotation);
+
+        assert!(
+            (margin - worst.margin).abs() < 1e-12,
+            "{margin} vs {}",
+            worst.margin
+        );
+    }
+
+    #[test]
     fn does_not_depend_on_path_orientation() {
         let forest = Triangle::gibbs_80_80_20();
         let waypoints = [(0.7, 0.1), (0.9, 0.8), (0.2, 1.1)];
@@ -269,6 +252,27 @@ mod tests {
         let turned = worst_case(&path(&rotated), &forest);
 
         assert!((original.margin - turned.margin).abs() < 1e-12);
+    }
+
+    #[test]
+    fn is_never_above_a_dense_rotation_sweep() {
+        let forest = Triangle::gibbs_80_80_20();
+        let candidate = path(&[(0.3, 0.7), (0.5, -0.8)]);
+        let steps = 20_000;
+
+        let worst = worst_case(&candidate, &forest);
+
+        let swept_minimum = (0..steps)
+            .map(|step| {
+                let rotation = TAU * f64::from(step) / f64::from(steps);
+                margin_at_rotation(&candidate, &forest, rotation)
+            })
+            .fold(f64::INFINITY, f64::min);
+        assert!(
+            worst.margin <= swept_minimum + 1e-12,
+            "{} above {swept_minimum}",
+            worst.margin
+        );
     }
 
     fn angular_distance(first: f64, second: f64) -> f64 {
