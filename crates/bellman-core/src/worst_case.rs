@@ -150,6 +150,24 @@ pub fn trapping_rotations(
     selected
 }
 
+/// Rotations where `path` escapes with margin at most `tolerance`, at least
+/// `separation` apart, tightest first: an optimal path escapes no rotation with
+/// room to spare, so these are the rotations a lower bound must contain.
+#[must_use]
+pub fn tight_rotations(
+    path: &Polyline,
+    forest: &Triangle,
+    tolerance: f64,
+    separation: f64,
+) -> Vec<f64> {
+    let count = candidate_cases(path, forest).len();
+    trapping_rotations(path, forest, count, separation)
+        .into_iter()
+        .take_while(|case| case.margin <= tolerance)
+        .map(|case| case.rotation)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -308,5 +326,30 @@ mod tests {
                 assert!(angular_distance(first.rotation, second.rotation) >= 0.1);
             }
         }
+    }
+
+    #[test]
+    fn tight_rotations_of_gibbs_path_have_zero_margin() {
+        let forest = Triangle::gibbs_80_80_20();
+        let gibbs = Polyline::gibbs_conjecture();
+
+        let tight = tight_rotations(&gibbs, &forest, 1e-9, 1e-6);
+
+        assert!(!tight.is_empty());
+        assert!(
+            tight
+                .iter()
+                .all(|rotation| margin_at_rotation(&gibbs, &forest, *rotation).abs() <= 1e-9)
+        );
+    }
+
+    #[test]
+    fn path_with_room_to_spare_has_no_tight_rotation() {
+        let forest = Triangle::gibbs_80_80_20();
+        let longer = path(&[(1.1, 0.0), (0.55, 1.1 * 3f64.sqrt() / 2.0)]);
+
+        let tight = tight_rotations(&longer, &forest, 1e-9, 1e-6);
+
+        assert!(tight.is_empty());
     }
 }

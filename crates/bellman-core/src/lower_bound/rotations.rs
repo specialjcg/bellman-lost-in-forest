@@ -24,7 +24,7 @@ use rayon::prelude::*;
 use super::ordered::OrderedError;
 use crate::geometry::{Point, Triangle};
 use crate::path::Polyline;
-use crate::worst_case::{margin_at_rotation, trapping_rotations};
+use crate::worst_case::{WorstCase, margin_at_rotation, trapping_rotations, worst_case};
 
 /// Escape condition at one rotation: `Σ_i contacts[i]·q_i ≥ double_area`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -468,6 +468,52 @@ pub fn search_atoms(
         Branching::Atoms(atoms),
     )
     .map(|(report, _)| report)
+}
+
+/// One round of [`cut_atoms`]: the atoms searched, the report, and the worst
+/// rotation of the relaxed path when it escapes the atoms only.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CuttingRound {
+    pub atoms: Vec<f64>,
+    pub report: RotationReport,
+    /// `None` when the round proved the target, ran out of budget, or found a
+    /// path escaping every placement.
+    pub worst: Option<WorstCase>,
+}
+
+/// Cutting planes over atoms: while the optimal relaxed path escapes the atoms
+/// but not the forest, its worst rotation becomes a new atom.
+///
+/// # Errors
+/// Fails when a conic sub-problem cannot be solved.
+pub fn cut_atoms(
+    forest: &Triangle,
+    atoms: &[f64],
+    limits: RotationLimits,
+    rounds: usize,
+) -> Result<Vec<CuttingRound>, OrderedError> {
+    let mut history = Vec::with_capacity(rounds);
+    let mut current = atoms.to_vec();
+    for _ in 0..rounds {
+        let report = search_atoms(forest, &current, limits)?;
+        let worst = match &report.outcome {
+            RotationOutcome::Escapes(path) => {
+                Some(worst_case(path, forest)).filter(|case| case.margin < 0.0)
+            }
+            RotationOutcome::Proved | RotationOutcome::Exhausted(_) => None,
+        };
+        let next = worst.map(|case| [current.as_slice(), &[case.rotation]].concat());
+        history.push(CuttingRound {
+            atoms: current,
+            report,
+            worst,
+        });
+        match next {
+            Some(atoms) => current = atoms,
+            None => break,
+        }
+    }
+    Ok(history)
 }
 
 /// Rotations a node may branch on.
@@ -981,5 +1027,39 @@ mod tests {
         .expect("solvable");
 
         assert!(report.bound <= 2.0 + TOLERANCE);
+    }
+
+    fn cutting_limits() -> RotationLimits {
+        RotationLimits {
+            target: 2.0,
+            node_budget: 1_000,
+            candidates: 1,
+            bitonic: true,
+        }
+    }
+
+    #[test]
+    fn each_cutting_round_adds_the_worst_rotation_of_the_previous_relaxed_path() {
+        let rounds = cut_atoms(&forest(), &[0.3], cutting_limits(), 2).expect("solvable");
+
+        let first = &rounds[0];
+        let worst = first
+            .worst
+            .expect("a short relaxed path is trapped somewhere");
+        assert_eq!(
+            rounds[1].atoms,
+            [first.atoms.as_slice(), &[worst.rotation]].concat()
+        );
+    }
+
+    #[test]
+    fn cutting_bounds_never_decrease() {
+        let rounds = cut_atoms(&forest(), &[0.3], cutting_limits(), 4).expect("solvable");
+
+        assert!(
+            rounds
+                .windows(2)
+                .all(|pair| pair[0].report.bound <= pair[1].report.bound + TOLERANCE)
+        );
     }
 }

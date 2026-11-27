@@ -13,11 +13,15 @@ use bellman_core::lower_bound::exact::Rational;
 use bellman_core::lower_bound::exact::{ExactForest, rational_below};
 use bellman_core::lower_bound::proof::ProofLimits;
 use bellman_core::lower_bound::rotation_certificate::{self, CertificateNode, RotationCertificate};
-use bellman_core::lower_bound::rotations::{RotationLimits, RotationOutcome, search_rotations};
+use bellman_core::lower_bound::rotations::{
+    RotationLimits, RotationOutcome, RotationReport, cut_atoms, search_rotations,
+};
 use bellman_core::lower_bound::search::{SearchLimits, search_lower_bound};
 use bellman_core::path::Polyline;
 use bellman_core::tight::tight_placements;
-use bellman_core::worst_case::worst_case;
+use bellman_core::worst_case::{
+    margin_at_rotation, tight_rotations, trapping_rotations, worst_case,
+};
 use certificate::{CertificateRequest, certificate};
 use clap::{Parser, Subcommand};
 use rayon::prelude::*;
@@ -53,6 +57,31 @@ enum Command {
         /// With `--exact`, write the certificate as JSON for the Lean generator.
         #[arg(long)]
         out: Option<PathBuf>,
+    },
+    /// Lower bound restricted to the rotations where Gibbs' path is tight:
+    /// does this finite family alone force length 2?
+    AtomBound {
+        /// Lower bound to prove.
+        #[arg(long, default_value_t = 2.0)]
+        target: f64,
+        /// Maximum number of solved nodes.
+        #[arg(long, default_value_t = 100_000)]
+        node_budget: usize,
+        /// Margin below which a rotation of Gibbs' path counts as tight.
+        #[arg(long, default_value_t = 1e-9)]
+        tolerance: f64,
+        /// Further most trapping rotations of Gibbs' path added to the tight ones.
+        #[arg(long, default_value_t = 0)]
+        extra: usize,
+        /// Keep only contact orders a shortest standard path can have.
+        #[arg(long)]
+        bitonic: bool,
+        /// Start from every multiple of this angle (degrees) instead of Gibbs' rotations.
+        #[arg(long)]
+        atoms_step: Option<f64>,
+        /// Cutting-plane rounds: each adds the worst rotation of the relaxed path.
+        #[arg(long, default_value_t = 1)]
+        rounds: usize,
     },
     /// Search a polyline of given length escaping every placement (exact worst case).
     Counterexample {
@@ -258,10 +287,76 @@ fn counterexample(config: &SearchConfig) {
 fn rotation_bound(limits: RotationLimits) -> Result<()> {
     let forest = Triangle::gibbs_80_80_20();
     let report = search_rotations(&forest, limits)?;
+    print_rotation_report(&report, &forest);
+    Ok(())
+}
+
+/// Minimal angle between two atoms, so one tight rotation is not counted twice.
+const ATOM_SEPARATION: f64 = 1e-6;
+
+struct AtomOptions {
+    tolerance: f64,
+    extra: usize,
+    rounds: usize,
+    atoms_step: Option<f64>,
+}
+
+fn initial_atoms(gibbs: &Polyline, forest: &Triangle, options: &AtomOptions) -> Vec<f64> {
+    if let Some(step) = options.atoms_step {
+        let count = (360.0 / step).round() as usize;
+        return (0..count)
+            .map(|index| (index as f64 * step).to_radians())
+            .collect();
+    }
+    let tight_count = tight_rotations(gibbs, forest, options.tolerance, ATOM_SEPARATION).len();
+    trapping_rotations(gibbs, forest, tight_count + options.extra, ATOM_SEPARATION)
+        .iter()
+        .map(|case| case.rotation)
+        .collect()
+}
+
+fn atom_bound(limits: RotationLimits, options: &AtomOptions) -> Result<()> {
+    let forest = Triangle::gibbs_80_80_20();
+    let gibbs = Polyline::gibbs_conjecture();
+    let atoms = initial_atoms(&gibbs, &forest, options);
+    println!("atoms {} (Gibbs margin at each)", atoms.len());
+    for rotation in &atoms {
+        println!(
+            "  {:10.6}° margin {:+.3e}",
+            rotation.to_degrees(),
+            margin_at_rotation(&gibbs, &forest, *rotation)
+        );
+    }
+    let history = cut_atoms(&forest, &atoms, limits, options.rounds)?;
+    for (index, round) in history.iter().enumerate() {
+        let added = round.worst.map_or_else(
+            || "stop".to_owned(),
+            |case| {
+                format!(
+                    "add {:.6}° (margin {:+.3e})",
+                    case.rotation.to_degrees(),
+                    case.margin
+                )
+            },
+        );
+        println!(
+            "round {index:3} atoms {:3} bound {:.9} nodes {:7} {added}",
+            round.atoms.len(),
+            round.report.bound,
+            round.report.nodes
+        );
+    }
+    if let Some(last) = history.last() {
+        print_rotation_report(&last.report, &forest);
+    }
+    Ok(())
+}
+
+fn print_rotation_report(report: &RotationReport, forest: &Triangle) {
     let outcome = match &report.outcome {
         RotationOutcome::Proved => "proved".to_owned(),
         RotationOutcome::Escapes(path) | RotationOutcome::Exhausted(path) => {
-            let worst = worst_case(path, &forest);
+            let worst = worst_case(path, forest);
             format!(
                 "{} path length {:.9} worst margin {:+.3e}\nwaypoints {:?}",
                 if matches!(report.outcome, RotationOutcome::Escapes(_)) {
@@ -282,7 +377,6 @@ fn rotation_bound(limits: RotationLimits) -> Result<()> {
         report.nodes,
         report.rotations.len()
     );
-    Ok(())
 }
 
 /// Denominator of the exact target, rounded down from the requested one.
@@ -366,6 +460,28 @@ fn main() -> Result<()> {
                 rotation_bound(limits)
             }
         }
+        Command::AtomBound {
+            target,
+            node_budget,
+            tolerance,
+            extra,
+            bitonic,
+            rounds,
+            atoms_step,
+        } => atom_bound(
+            RotationLimits {
+                target,
+                node_budget,
+                candidates: 1,
+                bitonic,
+            },
+            &AtomOptions {
+                tolerance,
+                extra,
+                rounds,
+                atoms_step,
+            },
+        ),
         Command::Counterexample {
             segments,
             length,
