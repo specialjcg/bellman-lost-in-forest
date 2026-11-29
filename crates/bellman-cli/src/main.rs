@@ -14,7 +14,8 @@ use bellman_core::lower_bound::exact::{ExactForest, rational_below};
 use bellman_core::lower_bound::proof::ProofLimits;
 use bellman_core::lower_bound::rotation_certificate::{self, CertificateNode, RotationCertificate};
 use bellman_core::lower_bound::rotations::{
-    RotationLimits, RotationOutcome, RotationReport, cut_atoms, search_rotations,
+    AtomGrid, RotationLimits, RotationOutcome, RotationReport, cut_atoms, search_grid,
+    search_rotations,
 };
 use bellman_core::lower_bound::search::{SearchLimits, search_lower_bound};
 use bellman_core::path::Polyline;
@@ -79,6 +80,10 @@ enum Command {
         /// Start from every multiple of this angle (degrees) instead of Gibbs' rotations.
         #[arg(long)]
         atoms_step: Option<f64>,
+        /// With `--atoms-step`, fix the first contact on atom 0 (grid symmetry);
+        /// runs a single round.
+        #[arg(long)]
+        symmetric: bool,
         /// Cutting-plane rounds: each adds the worst rotation of the relaxed path.
         #[arg(long, default_value_t = 1)]
         rounds: usize,
@@ -299,6 +304,28 @@ struct AtomOptions {
     extra: usize,
     rounds: usize,
     atoms_step: Option<f64>,
+    symmetric: bool,
+}
+
+/// Grid of every multiple of `step` degrees, which must divide a full turn.
+fn atom_grid(step: f64) -> Result<AtomGrid> {
+    let count = (360.0 / step).round();
+    if (count * step - 360.0).abs() > 1e-9 {
+        bail!("--atoms-step {step} does not divide 360");
+    }
+    AtomGrid::new(count as usize).context("--atoms-step gives an empty grid")
+}
+
+fn symmetric_grid_bound(limits: RotationLimits, step: f64) -> Result<()> {
+    let forest = Triangle::gibbs_80_80_20();
+    let grid = atom_grid(step)?;
+    println!(
+        "grid {} atoms, first contact fixed on atom 0",
+        grid.atoms().len()
+    );
+    let report = search_grid(&forest, &grid, limits)?;
+    print_rotation_report(&report, &forest);
+    Ok(())
 }
 
 fn initial_atoms(gibbs: &Polyline, forest: &Triangle, options: &AtomOptions) -> Vec<f64> {
@@ -316,6 +343,12 @@ fn initial_atoms(gibbs: &Polyline, forest: &Triangle, options: &AtomOptions) -> 
 }
 
 fn atom_bound(limits: RotationLimits, options: &AtomOptions) -> Result<()> {
+    if options.symmetric {
+        let step = options
+            .atoms_step
+            .context("--symmetric needs --atoms-step")?;
+        return symmetric_grid_bound(limits, step);
+    }
     let forest = Triangle::gibbs_80_80_20();
     let gibbs = Polyline::gibbs_conjecture();
     let atoms = initial_atoms(&gibbs, &forest, options);
@@ -468,6 +501,7 @@ fn main() -> Result<()> {
             bitonic,
             rounds,
             atoms_step,
+            symmetric,
         } => atom_bound(
             RotationLimits {
                 target,
@@ -480,6 +514,7 @@ fn main() -> Result<()> {
                 extra,
                 rounds,
                 atoms_step,
+                symmetric,
             },
         ),
         Command::Counterexample {
