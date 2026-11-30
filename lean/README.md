@@ -35,6 +35,25 @@
     ou découpé : `... t.json tree126 --split 5000 BellmanForest/Trees/Tree126`
     puis `lake build BellmanForest.Trees.Tree126.Bound` (lake lance un fichier
     par cœur : sur 32 Go, construire les parties deux par deux).
+- **Prouvé** : `3/2 ≤ bellmanConstant` (`Trees/Rotation150/`),
+  `8/5 ≤ bellmanConstant` (`rotation160_bound`, `Trees/Rotation160/`) et
+  `1783/1000 ≤ bellmanConstant` (`grid40_bound`, `Trees/Grid40/`), axiomes
+  standard seulement, tous hors du build par défaut.
+  - `RotationTree.lean` : les translations sont éliminées. Pour une rotation
+    pythagoricienne fixée, sortir de chaque placement force
+    `Σ_e C_e · q_e ≥ 2cH` (vecteurs de contact entiers) ; un nœud branche sur
+    une rotation, une feuille porte des multiplicateurs entiers.
+  - `grid40_bound` n'utilise que les 9 multiples de 40° (remplacés par les
+    rotations pythagoriciennes les plus proches) : toute famille finie de
+    rotations donne une borne valide. Valeurs exactes des grilles (calcul
+    flottant) : 40° → 1,78332 ; 30° → 1,88205 ; 20° → 1,96962 = 2 cos 10°.
+  - Générés par
+    `bellman-cli rotation-bound --exact --bitonic --target X [--atoms-step 40] --out t.json`
+    puis `python3 scripts/gen_rotation_tree.py t.json grid40 --split 500 BellmanForest/Trees/Grid40`
+    et `lake build BellmanForest.Trees.Grid40.Bound`. Lake n'a pas d'option
+    `-j` : sur une machine partagée, construire les parties par lots
+    (`lake build BellmanForest.Trees.Grid40.PartK` sous `xargs -P N`), puis
+    `Bound`.
 
 | Borne | Nœuds | Recherche (Rust) | Vérification (Lean) |
 |---|---|---|---|
@@ -43,6 +62,9 @@
 | 1,0 | 5 761 | 9 s | 70 s |
 | 1,1 | 22 282 | 38 s | 335 s (découpé : 180 s, 6 Go/fichier) |
 | 1,26 | 202 789 | 258 s | découpé : 32 min (2 parties en parallèle), ≤ 7,5 Go/fichier |
+| 1,5 (rotations) | 138 676 | — | découpé en 55 parties |
+| 1,6 (rotations) | 4 095 | — | 24 parties : 59 s sur 24 cœurs |
+| 1,783 (grille 40°) | 72 922 | 44 s | 174 parties : ~21 h CPU, 1 h 56 sur 12 cœurs, ≤ 95 Go/fichier |
 
 - `sorry` restant : `gibbs_conjecture` — le problème ouvert.
 
