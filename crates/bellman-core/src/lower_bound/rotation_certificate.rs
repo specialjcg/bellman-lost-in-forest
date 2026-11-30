@@ -97,6 +97,28 @@ pub fn build(
     forest: &ExactForest,
     limits: RotationLimits,
 ) -> Result<RotationCertificate, CertificateError> {
+    build_with(forest, limits, Branching::Trapping)
+}
+
+/// Proves `limits.target` on `forest` from the Pythagorean rotations nearest
+/// to `atoms` only: any finite family of rotations bounds every escape path.
+///
+/// # Errors
+/// Fails when a conic sub-problem cannot be solved or the atoms do not reach
+/// the target within the budget.
+pub fn build_from_atoms(
+    forest: &ExactForest,
+    atoms: &[f64],
+    limits: RotationLimits,
+) -> Result<RotationCertificate, CertificateError> {
+    build_with(forest, limits, Branching::Atoms(atoms))
+}
+
+fn build_with(
+    forest: &ExactForest,
+    limits: RotationLimits,
+    branching: Branching,
+) -> Result<RotationCertificate, CertificateError> {
     let edges = edge_contacts(forest);
     let constraint_at = |rotation: f64| RotationConstraint {
         rotation,
@@ -107,15 +129,11 @@ pub fn build(
         target: limits.target + TARGET_SAFETY,
         ..limits
     };
-    let (report, tree) = run_search(
-        &forest.triangle(),
-        &constraint_at,
-        search_limits,
-        Branching::Trapping,
-    )?;
+    let (report, tree) = run_search(&forest.triangle(), &constraint_at, search_limits, branching)?;
     if report.outcome != RotationOutcome::Proved {
         return Err(CertificateError::NotProved(report.bound));
     }
+    let (rotations, merged) = merge_equal_rotations(&tree.constraints);
     let nodes = tree
         .nodes
         .into_iter()
@@ -125,24 +143,45 @@ pub fn build(
                 constraint,
                 children,
             } => Ok(CertificateNode::Branch {
-                constraint,
+                constraint: merged[constraint],
                 children,
             }),
             SearchNode::Leaf { multipliers } => Ok(CertificateNode::Leaf {
-                multipliers: rational_multipliers(multipliers),
+                multipliers: rational_multipliers(
+                    multipliers
+                        .into_iter()
+                        .map(|(constraint, multiplier)| (merged[constraint], multiplier))
+                        .collect(),
+                ),
             }),
             SearchNode::Open => Err(CertificateError::Malformed(id)),
         })
         .collect::<Result<_, _>>()?;
     Ok(RotationCertificate {
-        directions: tree
-            .constraints
-            .iter()
-            .map(|constraint| pythagorean_direction(constraint.rotation))
-            .collect(),
+        directions: rotations.into_iter().map(pythagorean_direction).collect(),
         nodes,
         bitonic: limits.bitonic,
     })
+}
+
+/// Distinct rotations in order of first use, and the index of each constraint
+/// among them: atom searches add a fresh constraint at every insertion of an
+/// atom, so the same rotation recurs across branches.
+fn merge_equal_rotations(constraints: &[RotationConstraint]) -> (Vec<f64>, Vec<usize>) {
+    let mut rotations: Vec<f64> = Vec::new();
+    let merged = constraints
+        .iter()
+        .map(|constraint| {
+            rotations
+                .iter()
+                .position(|rotation| rotation.to_bits() == constraint.rotation.to_bits())
+                .unwrap_or_else(|| {
+                    rotations.push(constraint.rotation);
+                    rotations.len() - 1
+                })
+        })
+        .collect();
+    (rotations, merged)
 }
 
 /// Multipliers scaled so the largest is one, rounded, zeros dropped.
@@ -362,6 +401,64 @@ mod tests {
             },
         )
         .expect("one is provable")
+    }
+
+    fn atom_certificate(atoms: &[f64], target: f64) -> RotationCertificate {
+        build_from_atoms(
+            &ExactForest::below_gibbs(),
+            atoms,
+            RotationLimits {
+                target,
+                node_budget: 100_000,
+                candidates: 1,
+                bitonic: true,
+            },
+        )
+        .expect("target is provable from the atoms")
+    }
+
+    fn ninety_degree_atoms() -> Vec<f64> {
+        (0..4)
+            .map(|index| std::f64::consts::FRAC_PI_2 * f64::from(index))
+            .collect()
+    }
+
+    #[test]
+    fn atom_certificate_verifies() {
+        let certificate = atom_certificate(&ninety_degree_atoms(), 1.0);
+
+        let verdict = verify(&certificate, &ExactForest::below_gibbs(), &rational(1));
+
+        assert!(verdict.is_ok(), "{verdict:?}");
+    }
+
+    #[test]
+    fn atom_certificate_uses_only_the_given_atoms() {
+        let atoms = ninety_degree_atoms();
+
+        let certificate = atom_certificate(&atoms, 1.0);
+
+        let allowed: Vec<ExactVector> = atoms
+            .iter()
+            .map(|atom| pythagorean_direction(*atom))
+            .collect();
+        assert!(
+            certificate
+                .directions
+                .iter()
+                .all(|direction| allowed.contains(direction))
+        );
+    }
+
+    #[test]
+    fn atom_certificate_lists_each_atom_once() {
+        let atoms: Vec<f64> = (0..9)
+            .map(|index| std::f64::consts::TAU * f64::from(index) / 9.0)
+            .collect();
+
+        let certificate = atom_certificate(&atoms, 1.5);
+
+        assert!(certificate.directions.len() <= atoms.len());
     }
 
     #[test]

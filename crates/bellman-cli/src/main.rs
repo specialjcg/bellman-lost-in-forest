@@ -58,6 +58,9 @@ enum Command {
         /// With `--exact`, write the certificate as JSON for the Lean generator.
         #[arg(long)]
         out: Option<PathBuf>,
+        /// With `--exact`, use only the multiples of this step, in degrees.
+        #[arg(long)]
+        atoms_step: Option<f64>,
     },
     /// Lower bound restricted to the rotations where Gibbs' path is tight:
     /// does this finite family alone force length 2?
@@ -415,10 +418,19 @@ fn print_rotation_report(report: &RotationReport, forest: &Triangle) {
 /// Denominator of the exact target, rounded down from the requested one.
 const EXACT_TARGET_DENOMINATOR: i64 = 1_000_000;
 
-fn exact_rotation_bound(limits: RotationLimits, output: Option<&Path>) -> Result<()> {
+fn exact_rotation_bound(
+    limits: RotationLimits,
+    atoms_step: Option<f64>,
+    output: Option<&Path>,
+) -> Result<()> {
     let forest = ExactForest::below_gibbs();
     let target = rational_below(limits.target, EXACT_TARGET_DENOMINATOR);
-    let certificate = rotation_certificate::build(&forest, limits)?;
+    let certificate = match atoms_step {
+        Some(step) => {
+            rotation_certificate::build_from_atoms(&forest, &atom_grid(step)?.atoms(), limits)?
+        }
+        None => rotation_certificate::build(&forest, limits)?,
+    };
     println!(
         "certificate nodes {} leaves {} rotations {}",
         certificate.nodes.len(),
@@ -480,6 +492,7 @@ fn main() -> Result<()> {
             bitonic,
             exact,
             out,
+            atoms_step,
         } => {
             let limits = RotationLimits {
                 target,
@@ -488,7 +501,7 @@ fn main() -> Result<()> {
                 bitonic,
             };
             if exact {
-                exact_rotation_bound(limits, out.as_deref())
+                exact_rotation_bound(limits, atoms_step, out.as_deref())
             } else {
                 rotation_bound(limits)
             }
