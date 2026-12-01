@@ -1,6 +1,7 @@
 //! Command-line driver for the 80-80-20 lost-in-a-forest experiments.
 
 mod certificate;
+mod local;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -164,6 +165,24 @@ enum Command {
         /// JSON file receiving the tree.
         #[arg(long)]
         out: Option<PathBuf>,
+    },
+    /// Is Gibbs' path a local minimum? First-order program over vertex
+    /// displacements, then random perturbations of decreasing size.
+    GibbsLocal {
+        /// Pieces each of the two sides is cut into, so perturbations may bend them.
+        #[arg(long, default_value_t = 1)]
+        pieces: usize,
+        /// Random perturbations per size.
+        #[arg(long, default_value_t = 10_000)]
+        samples: usize,
+        #[arg(long, default_value_t = 1)]
+        seed: u64,
+        /// Margin under which a rotation counts as tight.
+        #[arg(long, default_value_t = 1e-9)]
+        tolerance: f64,
+        /// Trust-region descents per perturbation size.
+        #[arg(long, default_value_t = 50)]
+        descents: usize,
     },
     /// List the placements where Gibbs' path barely escapes.
     Tight {
@@ -555,6 +574,19 @@ fn main() -> Result<()> {
             });
             Ok(())
         }
+        Command::GibbsLocal {
+            pieces,
+            samples,
+            seed,
+            tolerance,
+            descents,
+        } => local::gibbs_local(&local::LocalRequest {
+            pieces,
+            samples,
+            seed,
+            tolerance,
+            descents,
+        }),
         Command::Tight { count } => {
             tight(count);
             Ok(())

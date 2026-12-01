@@ -26,13 +26,13 @@ pub struct WorstCase {
 }
 
 /// Side length, unit outward normal and offset `normal·point_on_line` per edge.
-struct Edge {
-    length: f64,
-    normal: Point,
-    offset: f64,
+pub(crate) struct Edge {
+    pub(crate) length: f64,
+    pub(crate) normal: Point,
+    pub(crate) offset: f64,
 }
 
-fn edges(forest: &Triangle) -> Vec<Edge> {
+pub(crate) fn edges(forest: &Triangle) -> Vec<Edge> {
     forest
         .side_lengths()
         .into_iter()
@@ -48,17 +48,40 @@ fn edges(forest: &Triangle) -> Vec<Edge> {
 /// Margin of the path rotated by `rotation`, at its best translation.
 fn margin_at(vertices: &[Point], edges: &[Edge], rotation: f64) -> f64 {
     let perimeter: f64 = edges.iter().map(|edge| edge.length).sum();
-    let weighted_slack: f64 = edges
+    (weighted_support(vertices, edges, rotation) - weighted_offset(edges)) / perimeter
+}
+
+/// `Σ ℓ_e h(R₋θ n_e)`: the path escapes every translation at `rotation` when
+/// it reaches the weighted offset, twice the area of the forest.
+pub(crate) fn weighted_support(vertices: &[Point], edges: &[Edge], rotation: f64) -> f64 {
+    edges
         .iter()
         .map(|edge| {
             let support = vertices
                 .iter()
                 .map(|vertex| vertex.rotated(rotation).dot(edge.normal))
                 .fold(f64::NEG_INFINITY, f64::max);
-            edge.length * (support - edge.offset)
+            edge.length * support
         })
-        .sum();
-    weighted_slack / perimeter
+        .sum()
+}
+
+pub(crate) fn weighted_offset(edges: &[Edge]) -> f64 {
+    edges.iter().map(|edge| edge.length * edge.offset).sum()
+}
+
+/// Smallest factor by which `path` must be scaled to escape every placement:
+/// the weighted support sum scales with the path, so the factor is the
+/// weighted offset over its minimum, found at the breakpoints.
+#[must_use]
+pub fn escape_scale(path: &Polyline, forest: &Triangle) -> f64 {
+    let vertices = path.vertices();
+    let edges = edges(forest);
+    let smallest_support = breakpoints(vertices, &edges)
+        .into_iter()
+        .map(|rotation| weighted_support(vertices, &edges, rotation))
+        .fold(f64::INFINITY, f64::min);
+    weighted_offset(&edges) / smallest_support
 }
 
 fn normalized(angle: f64) -> f64 {
@@ -326,6 +349,28 @@ mod tests {
                 assert!(angular_distance(first.rotation, second.rotation) >= 0.1);
             }
         }
+    }
+
+    #[test]
+    fn gibbs_path_escapes_exactly_at_its_own_scale() {
+        let scale = escape_scale(&Polyline::gibbs_conjecture(), &Triangle::gibbs_80_80_20());
+
+        assert!((scale - 1.0).abs() < 1e-9, "scale {scale}");
+    }
+
+    #[test]
+    fn doubling_a_path_halves_its_escape_scale() {
+        let forest = Triangle::gibbs_80_80_20();
+        let waypoints = [(0.7, 0.1), (0.9, 0.8), (0.2, 1.1)];
+        let doubled: Vec<(f64, f64)> = waypoints.iter().map(|&(x, y)| (2.0 * x, 2.0 * y)).collect();
+
+        let original = escape_scale(&path(&waypoints), &forest);
+        let twice = escape_scale(&path(&doubled), &forest);
+
+        assert!(
+            (original - 2.0 * twice).abs() < 1e-12,
+            "{original} vs {twice}"
+        );
     }
 
     #[test]
