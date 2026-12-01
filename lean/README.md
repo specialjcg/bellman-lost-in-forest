@@ -75,7 +75,10 @@
 | 1,783 (grille 40°) | 72 922 | 44 s | 174 parties : ~21 h CPU, 1 h 56 sur 12 cœurs, ≤ 95 Go/fichier (avant élagage par insertion) |
 | 1,882 (grille 30°) | 304 845 | 13 min | base 24 min / 218 Go, 715 parties : 11,7 h CPU, 59 min sur 12 cœurs, ≤ 13 Go/fichier |
 
-- `sorry` restant : `gibbs_conjecture` — le problème ouvert.
+- `sorry` restant : `gibbs_conjecture` — le problème ouvert. Aucune grille finie de
+  rotations ne semble atteindre 2 ; l'analyse locale numérique (`bellman-cli gibbs-local`,
+  README racine) indique un minimum local strict au chemin de Gibbs, piste pour la partie
+  locale d'une preuve.
 
 ```bash
 lake exe cache get && lake build
