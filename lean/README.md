@@ -37,21 +37,29 @@
     par cœur : sur 32 Go, construire les parties deux par deux).
 - **Prouvé** : `3/2 ≤ bellmanConstant` (`Trees/Rotation150/`),
   `8/5 ≤ bellmanConstant` (`rotation160_bound`, `Trees/Rotation160/`) et
-  `1783/1000 ≤ bellmanConstant` (`grid40_bound`, `Trees/Grid40/`), axiomes
+  `1783/1000 ≤ bellmanConstant` (`grid40_bound`, `Trees/Grid40/`) et
+  `941/500 ≤ bellmanConstant` (`grid30_bound`, `Trees/Grid30/`), axiomes
   standard seulement, tous hors du build par défaut.
   - `RotationTree.lean` : les translations sont éliminées. Pour une rotation
     pythagoricienne fixée, sortir de chaque placement force
     `Σ_e C_e · q_e ≥ 2cH` (vecteurs de contact entiers) ; un nœud branche sur
-    une rotation, une feuille porte des multiplicateurs entiers.
-  - `grid40_bound` n'utilise que les 9 multiples de 40° (remplacés par les
+    une rotation, une feuille porte des multiplicateurs entiers. Les ordres
+    des enfants sont filtrés en ordre de deque après chaque insertion (arête 0,
+    1, puis 2) : un plan standard rencontre tout ensemble de contacts en ordre
+    de deque, donc un ordre partiel rejeté n'a aucune complétion gardée. Coût
+    cubique au lieu de quintique : ×70 en temps sur les parties de la grille 30°.
+  - `grid40_bound` (resp. `grid30_bound`) n'utilise que les 9 multiples de 40°
+    (resp. les 12 multiples de 30°) (remplacés par les
     rotations pythagoriciennes les plus proches) : toute famille finie de
     rotations donne une borne valide. Valeurs exactes des grilles (calcul
     flottant) : 40° → 1,78332 ; 30° → 1,88205 ; 20° → 1,96962 = 2 cos 10°.
   - Générés par
     `bellman-cli rotation-bound --exact --bitonic --target X [--atoms-step 40] --out t.json`
     puis `python3 scripts/gen_rotation_tree.py t.json grid40 --split 500 BellmanForest/Trees/Grid40`
-    et `lake build BellmanForest.Trees.Grid40.Bound`. Lake n'a pas d'option
-    `-j` : sur une machine partagée, construire les parties par lots
+    et `lake build BellmanForest.Trees.Grid40.Bound`. Le certificat JSON porte
+    l'ordre de visite de chaque nœud (`visits`), que le générateur compare à
+    son propre calcul de `childOrders`. Lake n'a pas d'option `-j` : sur une
+    machine partagée, construire les parties par lots
     (`lake build BellmanForest.Trees.Grid40.PartK` sous `xargs -P N`), puis
     `Bound`.
 
@@ -64,7 +72,8 @@
 | 1,26 | 202 789 | 258 s | découpé : 32 min (2 parties en parallèle), ≤ 7,5 Go/fichier |
 | 1,5 (rotations) | 138 676 | — | découpé en 55 parties |
 | 1,6 (rotations) | 4 095 | — | 24 parties : 59 s sur 24 cœurs |
-| 1,783 (grille 40°) | 72 922 | 44 s | 174 parties : ~21 h CPU, 1 h 56 sur 12 cœurs, ≤ 95 Go/fichier |
+| 1,783 (grille 40°) | 72 922 | 44 s | 174 parties : ~21 h CPU, 1 h 56 sur 12 cœurs, ≤ 95 Go/fichier (avant élagage par insertion) |
+| 1,882 (grille 30°) | 304 845 | 13 min | base 24 min / 218 Go, 715 parties : 11,7 h CPU, 59 min sur 12 cœurs, ≤ 13 Go/fichier |
 
 - `sorry` restant : `gibbs_conjecture` — le problème ouvert.
 

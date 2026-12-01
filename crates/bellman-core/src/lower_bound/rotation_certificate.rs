@@ -216,12 +216,7 @@ pub fn verify(
     forest: &ExactForest,
     target: &Rational,
 ) -> Result<(), CertificateError> {
-    let edges = edge_contacts(forest);
-    let contacts: Vec<[ExactVector; 3]> = certificate
-        .directions
-        .iter()
-        .map(|direction| rotated_contacts(&edges, direction))
-        .collect();
+    let contacts = certificate_contacts(certificate, forest);
     let leaf_check = LeafCheck {
         contacts: &contacts,
         double_area: forest.height.clone(),
@@ -232,31 +227,75 @@ pub fn verify(
         .try_for_each(|leaf| leaf_check.check(leaf))
 }
 
+fn certificate_contacts(
+    certificate: &RotationCertificate,
+    forest: &ExactForest,
+) -> Vec<[ExactVector; 3]> {
+    let edges = edge_contacts(forest);
+    certificate
+        .directions
+        .iter()
+        .map(|direction| rotated_contacts(&edges, direction))
+        .collect()
+}
+
+/// Contact sequence met on the way to every node, root first, so a generator
+/// does not have to enumerate and filter every insertion again.
+///
+/// # Errors
+/// Names the first malformed node.
+pub fn node_sequences(
+    certificate: &RotationCertificate,
+    forest: &ExactForest,
+) -> Result<Vec<Vec<Contact>>, CertificateError> {
+    let ranks = angular_ranks(&certificate_contacts(certificate, forest));
+    let mut sequences = vec![Vec::new(); certificate.nodes.len()];
+    walk(certificate, &ranks, |id, sequence| {
+        sequences[id] = sequence.to_vec()
+    })?;
+    Ok(sequences)
+}
+
 struct Leaf<'a> {
     id: usize,
     sequence: Vec<Contact>,
     multipliers: &'a [(usize, Rational)],
 }
 
-/// Every leaf with the contact sequence leading to it, after checking that
-/// each branch lists every insertion of a fresh constraint.
+/// Every leaf with the contact sequence leading to it.
 fn leaves<'a>(
     certificate: &'a RotationCertificate,
     ranks: &[[usize; 3]],
 ) -> Result<Vec<Leaf<'a>>, CertificateError> {
     let mut found = Vec::new();
+    walk(certificate, ranks, |id, sequence| {
+        if let CertificateNode::Leaf { multipliers } = &certificate.nodes[id] {
+            found.push(Leaf {
+                id,
+                sequence: sequence.to_vec(),
+                multipliers,
+            });
+        }
+    })?;
+    Ok(found)
+}
+
+/// Visits every node with its contact sequence, after checking that each
+/// branch lists every insertion of a fresh constraint.
+fn walk(
+    certificate: &RotationCertificate,
+    ranks: &[[usize; 3]],
+    mut visit: impl FnMut(usize, &[Contact]),
+) -> Result<(), CertificateError> {
     let mut pending = vec![(0, Vec::new())];
     while let Some((id, sequence)) = pending.pop() {
-        match certificate
+        let node = certificate
             .nodes
             .get(id)
-            .ok_or(CertificateError::Malformed(id))?
-        {
-            CertificateNode::Leaf { multipliers } => found.push(Leaf {
-                id,
-                sequence,
-                multipliers,
-            }),
+            .ok_or(CertificateError::Malformed(id))?;
+        visit(id, &sequence);
+        match node {
+            CertificateNode::Leaf { .. } => {}
             CertificateNode::Branch {
                 constraint,
                 children,
@@ -283,7 +322,7 @@ fn leaves<'a>(
             }
         }
     }
-    Ok(found)
+    Ok(())
 }
 
 /// Rank of every contact direction in exact angular order, equal directions
@@ -468,6 +507,33 @@ mod tests {
         let total = edges[0].plus(&edges[1]).plus(&edges[2]);
 
         assert_eq!(total, ExactVector::zero());
+    }
+
+    #[test]
+    fn node_sequences_extend_the_parent_by_the_branch_constraint() {
+        let forest = ExactForest::below_gibbs();
+        let certificate = certificate_of_one();
+
+        let sequences = node_sequences(&certificate, &forest).expect("certificate is well formed");
+
+        assert_eq!(sequences.len(), certificate.nodes.len());
+        assert!(sequences[0].is_empty());
+        for (sequence, node) in sequences.iter().zip(&certificate.nodes) {
+            if let CertificateNode::Branch {
+                constraint,
+                children,
+            } = node
+            {
+                for &child in children {
+                    let added: Vec<&Contact> = sequences[child]
+                        .iter()
+                        .filter(|contact| contact.constraint == *constraint)
+                        .collect();
+                    assert_eq!(added.len(), 3);
+                    assert_eq!(sequences[child].len(), sequence.len() + 3);
+                }
+            }
+        }
     }
 
     #[test]

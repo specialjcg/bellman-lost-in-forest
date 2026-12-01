@@ -410,13 +410,17 @@ theorem mem_insertions {α : Type*} (item : α) :
     exact Or.inr ⟨_, mem_insertions item rest (by simpa using inside), rfl⟩
 
 /-- Contact orders of the children of a node met as `visits`, adding `rotation`
-with edge 0, then 1, then 2 inserted front first; a pruning tree keeps the
-deque orders only. -/
+with edge 0, then 1, then 2 inserted front first. A pruning tree keeps deque
+orders only, checked after each insertion: a standard plan meets every set of
+contacts in deque order, so a partial order failing it has no completion to
+keep, and the filter costs a cubic number of checks instead of a quintic one. -/
 def RotationTree.childOrders (tree : RotationTree) (visits : List (ℕ × ℕ)) (rotation : ℕ) :
     List (List (ℕ × ℕ)) :=
-  let orders := (insertions (rotation, 0) visits).flatMap fun first =>
-    (insertions (rotation, 1) first).flatMap (insertions (rotation, 2))
-  if tree.pruning then orders.filter tree.dequeOrdered else orders
+  let kept := fun orders : List (List (ℕ × ℕ)) =>
+    if tree.pruning then orders.filter tree.dequeOrdered else orders
+  (kept (insertions (rotation, 0) visits)).flatMap fun first =>
+    (kept (insertions (rotation, 1) first)).flatMap fun second =>
+      kept (insertions (rotation, 2) second)
 
 mutual
   /-- Checks `node` as the node of contacts `visits` over rotations `used`,
@@ -616,11 +620,9 @@ theorem checkNode_sound {assumed : List (List ℕ × List (ℕ × ℕ))}
     have first_length := List.length_insertIdx_of_le_length first_small (rotation, 0)
     have second_length := List.length_insertIdx_of_le_length (i := second)
       (as := visits.insertIdx first (rotation, 0)) second_small (rotation, 1)
-    have candidate : ((visits.insertIdx first (rotation, 0)).insertIdx second (rotation, 1)).insertIdx
-        third (rotation, 2) ∈ (insertions (rotation, 0) visits).flatMap fun first =>
-          (insertions (rotation, 1) first).flatMap (insertions (rotation, 2)) :=
-      List.mem_flatMap.mpr ⟨_, mem_insertions _ visits first_small,
-        List.mem_flatMap.mpr ⟨_, mem_insertions _ _ second_small, mem_insertions _ _ third_small⟩⟩
+    have first_member := mem_insertions (rotation, 0) visits first_small
+    have second_member := mem_insertions (rotation, 1) _ second_small
+    have third_member := mem_insertions (rotation, 2) _ third_small
     replace second_small : second ≤ visits.length + 1 := by omega
     replace third_small : third ≤ visits.length + 2 := by omega
     have child_valid : ∀ other ∈ rotation :: used, other < tree.headings.length := by
@@ -630,17 +632,37 @@ theorem checkNode_sound {assumed : List (List ℕ × List (ℕ × ℕ))}
       · exact used_valid other earlier
     have child_distinct : (rotation :: used).Nodup := List.nodup_cons.mpr ⟨fresh, distinct⟩
     have child_perm := triples_insert perm rotation first_small second_small third_small
+    have full_distinct := (nodup_triples child_distinct).perm child_perm.symm
+    have full_valid : ∀ item ∈ ((visits.insertIdx first (rotation, 0)).insertIdx second
+        (rotation, 1)).insertIdx third (rotation, 2),
+        item.1 < tree.headings.length ∧ item.2 < 3 := by
+      intro item inside
+      obtain ⟨used_member, edge⟩ := mem_triples (child_perm.subset inside)
+      exact ⟨child_valid _ used_member, edge⟩
+    have second_sublist := List.sublist_insertIdx
+      ((visits.insertIdx first (rotation, 0)).insertIdx second (rotation, 1)) third (rotation, 2)
+    have first_sublist := (List.sublist_insertIdx
+      (visits.insertIdx first (rotation, 0)) second (rotation, 1)).trans second_sublist
     have member : ((visits.insertIdx first (rotation, 0)).insertIdx second (rotation, 1)).insertIdx
         third (rotation, 2) ∈ tree.childOrders visits rotation := by
       unfold childOrders
-      split
-      · next pruning =>
-        refine List.mem_filter.mpr ⟨candidate, standard pruning _
-          ((nodup_triples child_distinct).perm child_perm.symm) (fun item inside => ?_)
-          third_reaches⟩
-        obtain ⟨used_member, edge⟩ := mem_triples (child_perm.subset inside)
-        exact ⟨child_valid _ used_member, edge⟩
-      · exact candidate
+      cases pruning : tree.pruning
+      · simp only [Bool.false_eq_true, ite_false]
+        exact List.mem_flatMap.mpr ⟨_, first_member,
+          List.mem_flatMap.mpr ⟨_, second_member, third_member⟩⟩
+      · have deque : ∀ order : List (ℕ × ℕ), order.Sublist
+            (((visits.insertIdx first (rotation, 0)).insertIdx second (rotation, 1)).insertIdx
+              third (rotation, 2)) →
+            Reaches (fun item time => time = times item.1 item.2) 0 length order →
+            tree.dequeOrdered order = true := fun order sublist order_reaches =>
+          standard pruning order (full_distinct.sublist sublist)
+            (fun item inside => full_valid item (sublist.subset inside)) order_reaches
+        simp only [ite_true]
+        exact List.mem_flatMap.mpr ⟨_,
+          List.mem_filter.mpr ⟨first_member, deque _ first_sublist first_reaches⟩,
+          List.mem_flatMap.mpr ⟨_,
+            List.mem_filter.mpr ⟨second_member, deque _ second_sublist second_reaches⟩,
+            List.mem_filter.mpr ⟨third_member, deque _ (List.Sublist.refl _) third_reaches⟩⟩⟩
     obtain ⟨node, node_member, node_checked⟩ :=
       tree.checkChildren_mem assumed _ _ children children_checked _ member
     exact checkNode_sound assumed_sound node _ _ node_checked lipschitz origin contacted

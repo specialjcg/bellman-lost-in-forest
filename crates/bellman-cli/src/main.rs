@@ -441,7 +441,7 @@ fn exact_rotation_bound(
     println!("exact bound {target} verified");
     if let Some(output) = output {
         let text =
-            serde_json::to_string(&rotation_certificate_json(&certificate, &forest, &target))?;
+            serde_json::to_string(&rotation_certificate_json(&certificate, &forest, &target)?)?;
         fs::write(output, text).with_context(|| format!("writing {}", output.display()))?;
         println!("written {}", output.display());
     }
@@ -452,7 +452,8 @@ fn rotation_certificate_json(
     certificate: &RotationCertificate,
     forest: &ExactForest,
     target: &Rational,
-) -> serde_json::Value {
+) -> Result<serde_json::Value> {
+    let sequences = rotation_certificate::node_sequences(certificate, forest)?;
     let directions: Vec<serde_json::Value> = certificate
         .directions
         .iter()
@@ -461,26 +462,34 @@ fn rotation_certificate_json(
     let nodes: Vec<serde_json::Value> = certificate
         .nodes
         .iter()
-        .map(|node| match node {
-            CertificateNode::Branch {
-                constraint,
-                children,
-            } => json!({ "branch": constraint, "children": children }),
-            CertificateNode::Leaf { multipliers } => json!({
-                "multipliers": multipliers
-                    .iter()
-                    .map(|(constraint, multiplier)| json!([constraint, multiplier.to_string()]))
-                    .collect::<Vec<_>>(),
-            }),
+        .zip(&sequences)
+        .map(|(node, sequence)| {
+            let visits: Vec<[usize; 2]> = sequence
+                .iter()
+                .map(|contact| [contact.constraint, contact.edge])
+                .collect();
+            match node {
+                CertificateNode::Branch {
+                    constraint,
+                    children,
+                } => json!({ "branch": constraint, "children": children, "visits": visits }),
+                CertificateNode::Leaf { multipliers } => json!({
+                    "multipliers": multipliers
+                        .iter()
+                        .map(|(constraint, multiplier)| json!([constraint, multiplier.to_string()]))
+                        .collect::<Vec<_>>(),
+                    "visits": visits,
+                }),
+            }
         })
         .collect();
-    json!({
+    Ok(json!({
         "height": forest.height.to_string(),
         "target": target.to_string(),
         "directions": directions,
         "nodes": nodes,
         "bitonic": certificate.bitonic,
-    })
+    }))
 }
 
 fn main() -> Result<()> {

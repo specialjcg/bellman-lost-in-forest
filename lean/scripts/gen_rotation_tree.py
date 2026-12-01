@@ -39,17 +39,10 @@ def real_literal(value):
     return f"(({value.numerator} : ℝ) / {value.denominator})"
 
 
-def child_visits(visits, rotation):
-    """Lean's `childVisits`, in index order: edge 0, then 1, then 2 inserted."""
-    length = len(visits)
-    for first in range(length + 1):
-        for second in range(length + 2):
-            for third in range(length + 3):
-                child = list(visits)
-                child.insert(first, (rotation, 0))
-                child.insert(second, (rotation, 1))
-                child.insert(third, (rotation, 2))
-                yield tuple(child)
+def insertions(item, visits):
+    """Lean's `insertions`: `item` at every position, front first."""
+    return [tuple(visits[:position]) + (item,) + tuple(visits[position:])
+            for position in range(len(visits) + 1)]
 
 
 def root_visits(rotation):
@@ -200,13 +193,27 @@ class Emitter:
         if rotation in used:
             sys.exit(f"rotation {rotation} repeated below {visits}")
         index = self.index(rotation)
-        expected = list(child_visits(visits, rotation))
-        kept = [child_visit for child_visit in expected if self.is_kept(child_visit)]
+        kept = self.kept_child_visits(node, visits, rotation)
         if len(kept) != len(node["children"]):
             sys.exit(f"node {node_id} has {len(node['children'])} children, {len(kept)} kept")
         children = [self.term(child, (rotation, *used), child_visit, top)
                     for child, child_visit in zip(node["children"], kept)]
         return self.definition(index, children)
+
+    def kept_child_visits(self, node, visits, rotation):
+        """Lean's `childOrders`: edge 0, then 1, then 2 inserted, a pruning tree
+        keeping deque orders after each insertion. Orders the certificate lists
+        must agree, or Lean would reject the tree."""
+        orders = [tuple(visits)]
+        for edge in range(3):
+            orders = [order for previous in orders for order in insertions((rotation, edge), previous)
+                      if self.is_kept(order)]
+        recorded = [self.nodes[child].get("visits") for child in node["children"]]
+        if all(child_visit is not None for child_visit in recorded):
+            listed = [tuple(tuple(contact) for contact in child_visit) for child_visit in recorded]
+            if listed != orders:
+                sys.exit(f"recorded child orders below {visits} differ from Lean's")
+        return orders
 
     def is_kept(self, visits):
         """Whether Lean's `childOrders` keeps `visits`."""
