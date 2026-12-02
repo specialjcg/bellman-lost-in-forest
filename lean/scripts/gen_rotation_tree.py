@@ -358,6 +358,15 @@ def write(path, lines):
         target.write("\n".join(lines))
 
 
+def balanced(leaves, combine):
+    """Joins `leaves` pairwise into a tree of depth log2: a chain as deep as
+    the number of parts exceeds Lean's recursion limit."""
+    if len(leaves) == 1:
+        return leaves[0]
+    middle = len(leaves) // 2
+    return combine(balanced(leaves[:middle], combine), balanced(leaves[middle:], combine))
+
+
 def split_files(path, name, limit, directory):
     tree = load(path)
     emitter = Emitter(tree, name, cut_limit=limit)
@@ -376,8 +385,8 @@ def split_files(path, name, limit, directory):
         pairs = ",\n    ".join(f"({emitter.lean_used(cut[0])}, {emitter.lean_visits(cut[1])})"
                                for cut in part)
         base += [f"def {name}Cuts{number} : {pair_type} := [\n    {pairs}]", ""]
-    nested = " ++ (".join(f"{name}Cuts{number}" for number in range(len(parts)))
-    nested += ")" * (len(parts) - 1)
+    nested = balanced([f"{name}Cuts{number}" for number in range(len(parts))],
+                      lambda left, right: f"({left} ++ {right})")
     base += [f"def {name}Cuts : {pair_type} := {nested}", ""]
     for definition in emitter.definitions:
         base += [definition, ""]
@@ -404,12 +413,8 @@ def split_files(path, name, limit, directory):
 
     lines = header(bound_imports(emitter, [f"{module}.Part{number}" for number in range(len(parts))]),
                    f"lower bound {target}, assembled from its parts.")
-    namespace_line = lines.index("namespace BellmanForest")
-    lines[namespace_line:namespace_line] = [
-        "-- One nested `List.forall_mem_append` per part.", "set_option maxRecDepth 100000", ""]
-    sound = f"{name}_part{len(parts) - 1}_sound"
-    for number in reversed(range(len(parts) - 1)):
-        sound = f"List.forall_mem_append.mpr ⟨{name}_part{number}_sound,\n    {sound}⟩"
+    sound = balanced([f"{name}_part{number}_sound" for number in range(len(parts))],
+                     lambda left, right: f"(List.forall_mem_append.mpr ⟨{left},\n    {right}⟩)")
     lines += [
         f"theorem {name}_cuts_sound : ∀ pair ∈ {name}Cuts, {name}.Sound pair.1 pair.2 := by",
         f"  unfold {name}Cuts",
