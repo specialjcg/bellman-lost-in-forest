@@ -384,8 +384,8 @@ def split_files(path, name, limit, directory):
     base += tree_definition(emitter, name, root)
     base += [
         f"theorem {name}_context : {name}.checkContext = true := by decide +kernel", "",
-        f"theorem {name}_top : {name}.checkRoot {name}Cuts {name}.root = true := by",
-        "  decide +kernel", "", "end BellmanForest", "",
+        f"theorem {name}_top : {name}.checkRoot {name}Cuts {name}.root = true :=",
+        f"  {name}.checkRoot_of_collectRoot (by decide +kernel)", "", "end BellmanForest", "",
     ]
     write(os.path.join(directory, "Base.lean"), base)
 

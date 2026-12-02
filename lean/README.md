@@ -38,7 +38,9 @@
 - **Prouvé** : `3/2 ≤ bellmanConstant` (`Trees/Rotation150/`),
   `8/5 ≤ bellmanConstant` (`rotation160_bound`, `Trees/Rotation160/`) et
   `1783/1000 ≤ bellmanConstant` (`grid40_bound`, `Trees/Grid40/`) et
-  `941/500 ≤ bellmanConstant` (`grid30_bound`, `Trees/Grid30/`), axiomes
+  `941/500 ≤ bellmanConstant` (`grid30_bound`, `Trees/Grid30/`) et
+  `1969/1000 ≤ bellmanConstant` (`grid20_bound`, `Trees/Grid20/` : 552 628
+  nœuds, 683 parties, 14,3 h de CPU, 2 h 09 sur 12 jobs), axiomes
   standard seulement, tous hors du build par défaut.
   - `RotationTree.lean` : les translations sont éliminées. Pour une rotation
     pythagoricienne fixée, sortir de chaque placement force
@@ -48,8 +50,11 @@
     1, puis 2) : un plan standard rencontre tout ensemble de contacts en ordre
     de deque, donc un ordre partiel rejeté n'a aucune complétion gardée. Coût
     cubique au lieu de quintique : ×70 en temps sur les parties de la grille 30°.
-  - `grid40_bound` (resp. `grid30_bound`) n'utilise que les 9 multiples de 40°
-    (resp. les 12 multiples de 30°) (remplacés par les
+    Le sommet (`collectRoot`) renvoie les coupes rencontrées, dans l'ordre,
+    comparées une seule fois à la liste supposée au lieu d'une recherche
+    par coupe : base de la grille 30° de 1448 s / 218 Go à 242 s / 31 Go.
+  - `grid40_bound` (resp. `grid30_bound`, `grid20_bound`) n'utilise que les 9 multiples de 40°
+    (resp. les 12 multiples de 30°, les 18 multiples de 20°) (remplacés par les
     rotations pythagoriciennes les plus proches) : toute famille finie de
     rotations donne une borne valide. Valeurs exactes des grilles (calcul
     flottant) : 40° → 1,78332 ; 30° → 1,88205 ; 20° → 1,96962 = 2 cos 10°.

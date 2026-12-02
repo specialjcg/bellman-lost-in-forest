@@ -443,6 +443,79 @@ mutual
     | _, _ => false
 end
 
+mutual
+  /-- Checks `node` like `checkNode`, returning the pairs of its cuts in the
+  order met instead of looking each up: comparing them once with the assumed
+  list costs one pass, where a lookup per cut costs a pass each. -/
+  def RotationTree.collectNode (tree : RotationTree) (used : List ℕ)
+      (visits : List (ℕ × ℕ)) : RotationNode → Option (List (List ℕ × List (ℕ × ℕ)))
+    | .leaf radius multipliers =>
+      if tree.checkLeaf used visits radius multipliers then some [] else none
+    | .branch rotation children =>
+      if decide (rotation < tree.headings.length) && decide (rotation ∉ used) then
+        tree.collectChildren (rotation :: used) (tree.childOrders visits rotation) children
+      else none
+    | .cut => some [(used, visits)]
+
+  /-- Collects the cuts of each of `children` against the contact order at the same place. -/
+  def RotationTree.collectChildren (tree : RotationTree) (used : List ℕ) :
+      List (List (ℕ × ℕ)) → List RotationNode → Option (List (List ℕ × List (ℕ × ℕ)))
+    | [], [] => some []
+    | visits :: orders, child :: rest =>
+      match tree.collectNode used visits child, tree.collectChildren used orders rest with
+      | some first, some later => some (first ++ later)
+      | _, _ => none
+    | _, _ => none
+end
+
+mutual
+  theorem RotationTree.checkNode_of_collectNode (tree : RotationTree)
+      {assumed : List (List ℕ × List (ℕ × ℕ))} (used : List ℕ) (visits : List (ℕ × ℕ)) :
+      ∀ (node : RotationNode) {pairs : List (List ℕ × List (ℕ × ℕ))},
+        tree.collectNode used visits node = some pairs → (∀ pair ∈ pairs, pair ∈ assumed) →
+          tree.checkNode assumed used visits node = true
+    | .leaf radius multipliers, pairs, collected, _ => by
+      unfold RotationTree.collectNode at collected
+      unfold RotationTree.checkNode
+      split at collected
+      · assumption
+      · exact absurd collected (by simp)
+    | .branch rotation children, pairs, collected, inside => by
+      unfold RotationTree.collectNode at collected
+      unfold RotationTree.checkNode
+      split at collected
+      · next valid =>
+        rw [valid, Bool.true_and]
+        exact tree.checkChildren_of_collectChildren _ _ children collected inside
+      · exact absurd collected (by simp)
+    | .cut, pairs, collected, inside => by
+      unfold RotationTree.collectNode at collected
+      unfold RotationTree.checkNode
+      cases collected
+      simpa using inside _ (List.mem_singleton_self _)
+
+  theorem RotationTree.checkChildren_of_collectChildren (tree : RotationTree)
+      {assumed : List (List ℕ × List (ℕ × ℕ))} (used : List ℕ) :
+      ∀ (orders : List (List (ℕ × ℕ))) (children : List RotationNode)
+        {pairs : List (List ℕ × List (ℕ × ℕ))},
+        tree.collectChildren used orders children = some pairs →
+          (∀ pair ∈ pairs, pair ∈ assumed) → tree.checkChildren assumed used orders children = true
+    | [], [], _, _, _ => by simp [RotationTree.checkChildren]
+    | [], _ :: _, _, collected, _ => by simp [RotationTree.collectChildren] at collected
+    | _ :: _, [], _, collected, _ => by simp [RotationTree.collectChildren] at collected
+    | visits :: orders, child :: rest, pairs, collected, inside => by
+      unfold RotationTree.collectChildren at collected
+      split at collected
+      · next first later child_collected rest_collected =>
+        cases collected
+        simp only [RotationTree.checkChildren, Bool.and_eq_true]
+        exact ⟨tree.checkNode_of_collectNode used visits child child_collected
+            (fun pair member => inside pair (List.mem_append_left _ member)),
+          tree.checkChildren_of_collectChildren used orders rest rest_collected
+            (fun pair member => inside pair (List.mem_append_right _ member))⟩
+      · exact absurd collected (by simp)
+end
+
 namespace RotationTree
 
 variable (tree : RotationTree)
@@ -459,6 +532,42 @@ def checkRoot (assumed : List (List ℕ × List (ℕ × ℕ))) : RotationNode �
       tree.checkNode assumed [rotation] [(rotation, 0), (rotation, 2), (rotation, 1)] second &&
       tree.checkNode assumed [rotation] [(rotation, 0), (rotation, 1), (rotation, 2)] third
   | _ => false
+
+/-- `checkRoot` in one pass: the cuts met, in order, or `none`. -/
+def collectRoot : RotationNode → Option (List (List ℕ × List (ℕ × ℕ)))
+  | .branch rotation [first, second, third] =>
+    if rotation < tree.headings.length then
+      match tree.collectNode [rotation] [(rotation, 1), (rotation, 0), (rotation, 2)] first,
+        tree.collectNode [rotation] [(rotation, 0), (rotation, 2), (rotation, 1)] second,
+        tree.collectNode [rotation] [(rotation, 0), (rotation, 1), (rotation, 2)] third with
+      | some firstCuts, some secondCuts, some thirdCuts => some (firstCuts ++ secondCuts ++ thirdCuts)
+      | _, _, _ => none
+    else none
+  | _ => none
+
+/-- A tree whose cuts, met in order, are exactly `assumed` passes `checkRoot`
+against them: one comparison instead of a lookup per cut. -/
+theorem checkRoot_of_collectRoot {assumed : List (List ℕ × List (ℕ × ℕ))} {root : RotationNode}
+    (collected : tree.collectRoot root = some assumed) : tree.checkRoot assumed root = true := by
+  unfold collectRoot at collected
+  split at collected
+  · next rotation first second third =>
+    split at collected
+    · next valid =>
+      split at collected
+      · next firstCuts secondCuts thirdCuts first_collected second_collected third_collected =>
+        cases collected
+        have first_checked := tree.checkNode_of_collectNode _ _ first first_collected
+          (assumed := firstCuts ++ secondCuts ++ thirdCuts) (fun pair member => by simp [member])
+        have second_checked := tree.checkNode_of_collectNode _ _ second second_collected
+          (assumed := firstCuts ++ secondCuts ++ thirdCuts) (fun pair member => by simp [member])
+        have third_checked := tree.checkNode_of_collectNode _ _ third third_collected
+          (assumed := firstCuts ++ secondCuts ++ thirdCuts) (fun pair member => by simp [member])
+        rw [List.append_assoc] at first_checked second_checked third_checked
+        simp [checkRoot, valid, first_checked, second_checked, third_checked]
+      · simp at collected
+    · simp at collected
+  · simp at collected
 
 def checkContext : Bool :=
   decide (0 < tree.heightNum ∧ 0 < tree.heightDen) && tree.headings.all Heading.valid
