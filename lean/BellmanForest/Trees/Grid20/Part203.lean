@@ -1130,13 +1130,13 @@ noncomputable def grid20Node10302 : RotationNode := .branch 2 [
     .leaf 2308854209820511040802220833684614361749716638738 [(0, 2791314928257374680375913457432), (1, 1481970441124779038392565), (8, 23378910326826349150994928424), (2, 1060938860579337405569802698752)],
     .leaf 3258507778794104345982064905557293432195194154091 [(0, 11027340760084628438623723002554), (1, 1153179798201449027920845341813), (8, 49964400654925496199573143552), (2, 751908119494109946910385247239)]]
 
-theorem grid20_cut1113 : grid20.checkNode [] [8, 1, 0] [(0, 1), (8, 1), (8, 0), (1, 1), (0, 0), (8, 2), (1, 2), (1, 0), (0, 2)] grid20Node10302 = true := by
+theorem grid20_cut1113 : grid20.collectNode [8, 1, 0] [(0, 1), (8, 1), (8, 0), (1, 1), (0, 0), (8, 2), (1, 2), (1, 0), (0, 2)] grid20Node10302 = some [] := by
   decide +kernel
 
 theorem grid20_part203_sound : ∀ pair ∈ grid20Cuts203, grid20.Sound pair.1 pair.2 := by
   unfold grid20Cuts203
-  exact List.forall_mem_cons.mpr ⟨grid20.checkNode_sound (assumed := [])
-      (List.forall_mem_nil _) _ _ _ grid20_cut1113,
+  exact List.forall_mem_cons.mpr ⟨grid20.collectNode_sound _ _ _
+      grid20_cut1113 (List.forall_mem_nil _),
     List.forall_mem_nil _⟩
 
 end BellmanForest

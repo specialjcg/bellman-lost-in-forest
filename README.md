@@ -19,9 +19,9 @@ Prouvés en Lean 4 + Mathlib, axiomes standard seulement (détail : [lean/README
 |---|---|
 | `bellmanConstant ≤ 2` | le chemin de Gibbs sort toujours (aucun triangle équilatéral unité ne tient dans la forêt) |
 | `1969/1000 = 1,969 ≤ bellmanConstant` | arbre de preuve sur les 18 multiples de 20° (`grid20_bound`), à 0,0007 de 2 cos 10° |
-| `941/500 = 1,882 ≤ bellmanConstant` | arbre de preuve sur les 12 multiples de 30° (`grid30_bound`) |
-| `1783/1000 ≤ bellmanConstant` | grille de 40° (`grid40_bound`) |
-| `8/5`, `3/2`, `63/50`, … | arbres antérieurs |
+
+Bornes antérieures (1,882 sur 30°, 1,783 sur 40°, 8/5, 3/2, 63/50, …) : impliquées par `grid20_bound`,
+leurs arbres restent dans l'historique git.
 
 Ouvert : `gibbs_conjecture : bellmanConstant = 2`.
 
@@ -54,6 +54,6 @@ non prouvé.
 
 ```bash
 cargo run --release -p bellman-cli -- atom-bound --bitonic --symmetric --atoms-step 20
-cargo run --release -p bellman-cli -- rotation-bound --exact --bitonic --atoms-step 30 --target 1.882 --out t.json
+cargo run --release -p bellman-cli -- rotation-bound --exact --bitonic --atoms-step 20 --target 1.969 --out t.json
 cargo run --release -p bellman-cli -- gibbs-local --pieces 3 --descents 200
 ```

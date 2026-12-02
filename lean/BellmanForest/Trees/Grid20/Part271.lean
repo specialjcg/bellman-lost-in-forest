@@ -899,63 +899,63 @@ noncomputable def grid20Node13795 : RotationNode := .branch 8 [
     .leaf 6843880693180710249619052533322354257767 [(0, 991935984234768377906), (1, 9410860277079), (8, 93683273067898339328), (6, 93683272935490638791), (5, 3083364783573859437554)],
     grid20Node13794]
 
-theorem grid20_cut1407 : grid20.checkNode [] [8, 5, 6, 1, 0] [(0, 1), (8, 0), (1, 1), (5, 1), (6, 2), (0, 0), (6, 1), (8, 2), (8, 1), (1, 0), (5, 0), (0, 2), (6, 0), (1, 2), (5, 2)] grid20Node13733 = true := by
+theorem grid20_cut1407 : grid20.collectNode [8, 5, 6, 1, 0] [(0, 1), (8, 0), (1, 1), (5, 1), (6, 2), (0, 0), (6, 1), (8, 2), (8, 1), (1, 0), (5, 0), (0, 2), (6, 0), (1, 2), (5, 2)] grid20Node13733 = some [] := by
   decide +kernel
 
-theorem grid20_cut1408 : grid20.checkNode [] [8, 5, 6, 1, 0] [(0, 1), (8, 0), (1, 1), (5, 1), (6, 2), (0, 0), (6, 1), (8, 2), (1, 0), (8, 1), (5, 0), (0, 2), (6, 0), (1, 2), (5, 2)] grid20Node13741 = true := by
+theorem grid20_cut1408 : grid20.collectNode [8, 5, 6, 1, 0] [(0, 1), (8, 0), (1, 1), (5, 1), (6, 2), (0, 0), (6, 1), (8, 2), (1, 0), (8, 1), (5, 0), (0, 2), (6, 0), (1, 2), (5, 2)] grid20Node13741 = some [] := by
   decide +kernel
 
-theorem grid20_cut1409 : grid20.checkNode [] [8, 5, 6, 1, 0] [(0, 1), (8, 0), (1, 1), (5, 1), (6, 2), (0, 0), (6, 1), (8, 2), (1, 0), (5, 0), (8, 1), (0, 2), (6, 0), (1, 2), (5, 2)] grid20Node13748 = true := by
+theorem grid20_cut1409 : grid20.collectNode [8, 5, 6, 1, 0] [(0, 1), (8, 0), (1, 1), (5, 1), (6, 2), (0, 0), (6, 1), (8, 2), (1, 0), (5, 0), (8, 1), (0, 2), (6, 0), (1, 2), (5, 2)] grid20Node13748 = some [] := by
   decide +kernel
 
-theorem grid20_cut1410 : grid20.checkNode [] [8, 5, 6, 1, 0] [(0, 1), (8, 0), (1, 1), (5, 1), (6, 2), (0, 0), (6, 1), (8, 2), (1, 0), (5, 0), (0, 2), (8, 1), (6, 0), (1, 2), (5, 2)] grid20Node13751 = true := by
+theorem grid20_cut1410 : grid20.collectNode [8, 5, 6, 1, 0] [(0, 1), (8, 0), (1, 1), (5, 1), (6, 2), (0, 0), (6, 1), (8, 2), (1, 0), (5, 0), (0, 2), (8, 1), (6, 0), (1, 2), (5, 2)] grid20Node13751 = some [] := by
   decide +kernel
 
-theorem grid20_cut1411 : grid20.checkNode [] [8, 5, 6, 1, 0] [(0, 1), (8, 0), (1, 1), (5, 1), (6, 2), (0, 0), (6, 1), (8, 2), (1, 0), (5, 0), (0, 2), (6, 0), (8, 1), (1, 2), (5, 2)] grid20Node13754 = true := by
+theorem grid20_cut1411 : grid20.collectNode [8, 5, 6, 1, 0] [(0, 1), (8, 0), (1, 1), (5, 1), (6, 2), (0, 0), (6, 1), (8, 2), (1, 0), (5, 0), (0, 2), (6, 0), (8, 1), (1, 2), (5, 2)] grid20Node13754 = some [] := by
   decide +kernel
 
-theorem grid20_cut1412 : grid20.checkNode [] [8, 5, 6, 1, 0] [(0, 1), (8, 0), (1, 1), (5, 1), (6, 2), (0, 0), (6, 1), (8, 2), (1, 0), (5, 0), (0, 2), (6, 0), (1, 2), (8, 1), (5, 2)] grid20Node13757 = true := by
+theorem grid20_cut1412 : grid20.collectNode [8, 5, 6, 1, 0] [(0, 1), (8, 0), (1, 1), (5, 1), (6, 2), (0, 0), (6, 1), (8, 2), (1, 0), (5, 0), (0, 2), (6, 0), (1, 2), (8, 1), (5, 2)] grid20Node13757 = some [] := by
   decide +kernel
 
-theorem grid20_cut1413 : grid20.checkNode [] [8, 5, 6, 1, 0] [(0, 1), (8, 0), (1, 1), (5, 1), (6, 2), (0, 0), (6, 1), (8, 2), (1, 0), (5, 0), (0, 2), (6, 0), (1, 2), (5, 2), (8, 1)] grid20Node13760 = true := by
+theorem grid20_cut1413 : grid20.collectNode [8, 5, 6, 1, 0] [(0, 1), (8, 0), (1, 1), (5, 1), (6, 2), (0, 0), (6, 1), (8, 2), (1, 0), (5, 0), (0, 2), (6, 0), (1, 2), (5, 2), (8, 1)] grid20Node13760 = some [] := by
   decide +kernel
 
-theorem grid20_cut1414 : grid20.checkNode [] [5, 6, 1, 0] [(0, 1), (1, 1), (6, 2), (5, 1), (5, 2), (0, 0), (6, 1), (1, 0), (5, 0), (0, 2), (6, 0), (1, 2)] grid20Node13762 = true := by
+theorem grid20_cut1414 : grid20.collectNode [5, 6, 1, 0] [(0, 1), (1, 1), (6, 2), (5, 1), (5, 2), (0, 0), (6, 1), (1, 0), (5, 0), (0, 2), (6, 0), (1, 2)] grid20Node13762 = some [] := by
   decide +kernel
 
-theorem grid20_cut1415 : grid20.checkNode [] [5, 6, 1, 0] [(0, 1), (1, 1), (6, 2), (5, 1), (0, 0), (5, 2), (6, 1), (1, 0), (5, 0), (0, 2), (6, 0), (1, 2)] grid20Node13767 = true := by
+theorem grid20_cut1415 : grid20.collectNode [5, 6, 1, 0] [(0, 1), (1, 1), (6, 2), (5, 1), (0, 0), (5, 2), (6, 1), (1, 0), (5, 0), (0, 2), (6, 0), (1, 2)] grid20Node13767 = some [] := by
   decide +kernel
 
-theorem grid20_cut1416 : grid20.checkNode [] [5, 6, 1, 0] [(0, 1), (1, 1), (6, 2), (5, 1), (0, 0), (6, 1), (5, 2), (1, 0), (5, 0), (0, 2), (6, 0), (1, 2)] grid20Node13780 = true := by
+theorem grid20_cut1416 : grid20.collectNode [5, 6, 1, 0] [(0, 1), (1, 1), (6, 2), (5, 1), (0, 0), (6, 1), (5, 2), (1, 0), (5, 0), (0, 2), (6, 0), (1, 2)] grid20Node13780 = some [] := by
   decide +kernel
 
-theorem grid20_cut1417 : grid20.checkNode [] [5, 6, 1, 0] [(0, 1), (1, 1), (6, 2), (5, 1), (0, 0), (6, 1), (1, 0), (5, 2), (5, 0), (0, 2), (6, 0), (1, 2)] grid20Node13795 = true := by
+theorem grid20_cut1417 : grid20.collectNode [5, 6, 1, 0] [(0, 1), (1, 1), (6, 2), (5, 1), (0, 0), (6, 1), (1, 0), (5, 2), (5, 0), (0, 2), (6, 0), (1, 2)] grid20Node13795 = some [] := by
   decide +kernel
 
 theorem grid20_part271_sound : ∀ pair ∈ grid20Cuts271, grid20.Sound pair.1 pair.2 := by
   unfold grid20Cuts271
-  exact List.forall_mem_cons.mpr ⟨grid20.checkNode_sound (assumed := [])
-      (List.forall_mem_nil _) _ _ _ grid20_cut1407,
-    List.forall_mem_cons.mpr ⟨grid20.checkNode_sound (assumed := [])
-      (List.forall_mem_nil _) _ _ _ grid20_cut1408,
-    List.forall_mem_cons.mpr ⟨grid20.checkNode_sound (assumed := [])
-      (List.forall_mem_nil _) _ _ _ grid20_cut1409,
-    List.forall_mem_cons.mpr ⟨grid20.checkNode_sound (assumed := [])
-      (List.forall_mem_nil _) _ _ _ grid20_cut1410,
-    List.forall_mem_cons.mpr ⟨grid20.checkNode_sound (assumed := [])
-      (List.forall_mem_nil _) _ _ _ grid20_cut1411,
-    List.forall_mem_cons.mpr ⟨grid20.checkNode_sound (assumed := [])
-      (List.forall_mem_nil _) _ _ _ grid20_cut1412,
-    List.forall_mem_cons.mpr ⟨grid20.checkNode_sound (assumed := [])
-      (List.forall_mem_nil _) _ _ _ grid20_cut1413,
-    List.forall_mem_cons.mpr ⟨grid20.checkNode_sound (assumed := [])
-      (List.forall_mem_nil _) _ _ _ grid20_cut1414,
-    List.forall_mem_cons.mpr ⟨grid20.checkNode_sound (assumed := [])
-      (List.forall_mem_nil _) _ _ _ grid20_cut1415,
-    List.forall_mem_cons.mpr ⟨grid20.checkNode_sound (assumed := [])
-      (List.forall_mem_nil _) _ _ _ grid20_cut1416,
-    List.forall_mem_cons.mpr ⟨grid20.checkNode_sound (assumed := [])
-      (List.forall_mem_nil _) _ _ _ grid20_cut1417,
+  exact List.forall_mem_cons.mpr ⟨grid20.collectNode_sound _ _ _
+      grid20_cut1407 (List.forall_mem_nil _),
+    List.forall_mem_cons.mpr ⟨grid20.collectNode_sound _ _ _
+      grid20_cut1408 (List.forall_mem_nil _),
+    List.forall_mem_cons.mpr ⟨grid20.collectNode_sound _ _ _
+      grid20_cut1409 (List.forall_mem_nil _),
+    List.forall_mem_cons.mpr ⟨grid20.collectNode_sound _ _ _
+      grid20_cut1410 (List.forall_mem_nil _),
+    List.forall_mem_cons.mpr ⟨grid20.collectNode_sound _ _ _
+      grid20_cut1411 (List.forall_mem_nil _),
+    List.forall_mem_cons.mpr ⟨grid20.collectNode_sound _ _ _
+      grid20_cut1412 (List.forall_mem_nil _),
+    List.forall_mem_cons.mpr ⟨grid20.collectNode_sound _ _ _
+      grid20_cut1413 (List.forall_mem_nil _),
+    List.forall_mem_cons.mpr ⟨grid20.collectNode_sound _ _ _
+      grid20_cut1414 (List.forall_mem_nil _),
+    List.forall_mem_cons.mpr ⟨grid20.collectNode_sound _ _ _
+      grid20_cut1415 (List.forall_mem_nil _),
+    List.forall_mem_cons.mpr ⟨grid20.collectNode_sound _ _ _
+      grid20_cut1416 (List.forall_mem_nil _),
+    List.forall_mem_cons.mpr ⟨grid20.collectNode_sound _ _ _
+      grid20_cut1417 (List.forall_mem_nil _),
     List.forall_mem_nil _⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
 
 end BellmanForest

@@ -1204,18 +1204,18 @@ noncomputable def grid20Node7878 : RotationNode := .branch 3 [
     grid20Node7872,
     grid20Node7877]
 
-theorem grid20_cut865 : grid20.checkNode [] [12, 1, 0] [(0, 1), (1, 2), (12, 1), (1, 1), (0, 0), (12, 0), (12, 2), (1, 0), (0, 2)] grid20Node7811 = true := by
+theorem grid20_cut865 : grid20.collectNode [12, 1, 0] [(0, 1), (1, 2), (12, 1), (1, 1), (0, 0), (12, 0), (12, 2), (1, 0), (0, 2)] grid20Node7811 = some [] := by
   decide +kernel
 
-theorem grid20_cut866 : grid20.checkNode [] [12, 1, 0] [(0, 1), (1, 2), (12, 1), (1, 1), (0, 0), (12, 0), (1, 0), (12, 2), (0, 2)] grid20Node7878 = true := by
+theorem grid20_cut866 : grid20.collectNode [12, 1, 0] [(0, 1), (1, 2), (12, 1), (1, 1), (0, 0), (12, 0), (1, 0), (12, 2), (0, 2)] grid20Node7878 = some [] := by
   decide +kernel
 
 theorem grid20_part162_sound : ∀ pair ∈ grid20Cuts162, grid20.Sound pair.1 pair.2 := by
   unfold grid20Cuts162
-  exact List.forall_mem_cons.mpr ⟨grid20.checkNode_sound (assumed := [])
-      (List.forall_mem_nil _) _ _ _ grid20_cut865,
-    List.forall_mem_cons.mpr ⟨grid20.checkNode_sound (assumed := [])
-      (List.forall_mem_nil _) _ _ _ grid20_cut866,
+  exact List.forall_mem_cons.mpr ⟨grid20.collectNode_sound _ _ _
+      grid20_cut865 (List.forall_mem_nil _),
+    List.forall_mem_cons.mpr ⟨grid20.collectNode_sound _ _ _
+      grid20_cut866 (List.forall_mem_nil _),
     List.forall_mem_nil _⟩⟩
 
 end BellmanForest

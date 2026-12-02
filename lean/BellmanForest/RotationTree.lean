@@ -1,4 +1,5 @@
-import BellmanForest.ProofTree
+import BellmanForest.Basic
+import BellmanForest.Reaches
 
 /-!
 # Proof trees over whole rotations
@@ -311,21 +312,24 @@ def cross (left right : ℤ × ℤ) : ℤ := left.1 * right.2 - left.2 * right.1
 
 /-- Strict order of polar angles in `[0, 2π)`. -/
 def angleLt (left right : ℤ × ℤ) : Bool :=
-  (upperHalf left && !upperHalf right) || (upperHalf left == upperHalf right && 0 < cross left right)
+  (upperHalf left && !upperHalf right) ||
+    (upperHalf left == upperHalf right && 0 < cross left right)
 
 /-- `vector` turned back by the angle of `base`, up to the factor `|base|`. -/
 def relative (base vector : ℤ × ℤ) : ℤ × ℤ :=
   (base.1 * vector.1 + base.2 * vector.2, cross base vector)
 
 /-- Turning counterclockwise from `base`, `left` comes strictly before `right`. -/
-def turnsBefore (base left right : ℤ × ℤ) : Bool := angleLt (relative base left) (relative base right)
+def turnsBefore (base left right : ℤ × ℤ) : Bool :=
+  angleLt (relative base left) (relative base right)
 
 /-- Widens the arc from `low` counterclockwise to `high` by `direction`; `none`
 when the result skips one of `directions`. -/
 def widenArc (directions : List (ℤ × ℤ)) (low high direction : ℤ × ℤ) :
     Option ((ℤ × ℤ) × (ℤ × ℤ)) :=
   if !turnsBefore low high direction then some (low, high)
-  else if directions.all fun other => !(turnsBefore low high other && turnsBefore low other direction)
+  else if directions.all fun other =>
+      !(turnsBefore low high other && turnsBefore low other direction)
   then some (low, direction)
   else if directions.all fun other =>
       !(turnsBefore direction direction other && turnsBefore direction other low)
@@ -424,29 +428,9 @@ def RotationTree.childOrders (tree : RotationTree) (visits : List (ℕ × ℕ)) 
 
 mutual
   /-- Checks `node` as the node of contacts `visits` over rotations `used`,
-  taking the pairs in `assumed` as proved. -/
-  def RotationTree.checkNode (tree : RotationTree) (assumed : List (List ℕ × List (ℕ × ℕ)))
-      (used : List ℕ)
-      (visits : List (ℕ × ℕ)) : RotationNode → Bool
-    | .leaf radius multipliers => tree.checkLeaf used visits radius multipliers
-    | .branch rotation children =>
-      decide (rotation < tree.headings.length) && decide (rotation ∉ used) &&
-        tree.checkChildren assumed (rotation :: used) (tree.childOrders visits rotation) children
-    | .cut => decide ((used, visits) ∈ assumed)
-
-  /-- Checks each of `children` against the contact order at the same place. -/
-  def RotationTree.checkChildren (tree : RotationTree) (assumed : List (List ℕ × List (ℕ × ℕ)))
-      (used : List ℕ) : List (List (ℕ × ℕ)) → List RotationNode → Bool
-    | [], [] => true
-    | visits :: orders, child :: rest =>
-      tree.checkNode assumed used visits child && tree.checkChildren assumed used orders rest
-    | _, _ => false
-end
-
-mutual
-  /-- Checks `node` like `checkNode`, returning the pairs of its cuts in the
-  order met instead of looking each up: comparing them once with the assumed
-  list costs one pass, where a lookup per cut costs a pass each. -/
+  returning the pairs of its cuts in the order met, or `none`. Comparing them
+  once with the assumed list costs one pass, where a lookup per cut costs a
+  pass each. -/
   def RotationTree.collectNode (tree : RotationTree) (used : List ℕ)
       (visits : List (ℕ × ℕ)) : RotationNode → Option (List (List ℕ × List (ℕ × ℕ)))
     | .leaf radius multipliers =>
@@ -468,54 +452,6 @@ mutual
     | _, _ => none
 end
 
-mutual
-  theorem RotationTree.checkNode_of_collectNode (tree : RotationTree)
-      {assumed : List (List ℕ × List (ℕ × ℕ))} (used : List ℕ) (visits : List (ℕ × ℕ)) :
-      ∀ (node : RotationNode) {pairs : List (List ℕ × List (ℕ × ℕ))},
-        tree.collectNode used visits node = some pairs → (∀ pair ∈ pairs, pair ∈ assumed) →
-          tree.checkNode assumed used visits node = true
-    | .leaf radius multipliers, pairs, collected, _ => by
-      unfold RotationTree.collectNode at collected
-      unfold RotationTree.checkNode
-      split at collected
-      · assumption
-      · exact absurd collected (by simp)
-    | .branch rotation children, pairs, collected, inside => by
-      unfold RotationTree.collectNode at collected
-      unfold RotationTree.checkNode
-      split at collected
-      · next valid =>
-        rw [valid, Bool.true_and]
-        exact tree.checkChildren_of_collectChildren _ _ children collected inside
-      · exact absurd collected (by simp)
-    | .cut, pairs, collected, inside => by
-      unfold RotationTree.collectNode at collected
-      unfold RotationTree.checkNode
-      cases collected
-      simpa using inside _ (List.mem_singleton_self _)
-
-  theorem RotationTree.checkChildren_of_collectChildren (tree : RotationTree)
-      {assumed : List (List ℕ × List (ℕ × ℕ))} (used : List ℕ) :
-      ∀ (orders : List (List (ℕ × ℕ))) (children : List RotationNode)
-        {pairs : List (List ℕ × List (ℕ × ℕ))},
-        tree.collectChildren used orders children = some pairs →
-          (∀ pair ∈ pairs, pair ∈ assumed) → tree.checkChildren assumed used orders children = true
-    | [], [], _, _, _ => by simp [RotationTree.checkChildren]
-    | [], _ :: _, _, collected, _ => by simp [RotationTree.collectChildren] at collected
-    | _ :: _, [], _, collected, _ => by simp [RotationTree.collectChildren] at collected
-    | visits :: orders, child :: rest, pairs, collected, inside => by
-      unfold RotationTree.collectChildren at collected
-      split at collected
-      · next first later child_collected rest_collected =>
-        cases collected
-        simp only [RotationTree.checkChildren, Bool.and_eq_true]
-        exact ⟨tree.checkNode_of_collectNode used visits child child_collected
-            (fun pair member => inside pair (List.mem_append_left _ member)),
-          tree.checkChildren_of_collectChildren used orders rest rest_collected
-            (fun pair member => inside pair (List.mem_append_right _ member))⟩
-      · exact absurd collected (by simp)
-end
-
 namespace RotationTree
 
 variable (tree : RotationTree)
@@ -525,54 +461,23 @@ def rootVisits (rotation : ℕ) : List (List (ℕ × ℕ)) :=
   [[(rotation, 1), (rotation, 0), (rotation, 2)], [(rotation, 0), (rotation, 2), (rotation, 1)],
     [(rotation, 0), (rotation, 1), (rotation, 2)]]
 
-def checkRoot (assumed : List (List ℕ × List (ℕ × ℕ))) : RotationNode → Bool
-  | .branch rotation [first, second, third] =>
-    decide (rotation < tree.headings.length) &&
-      tree.checkNode assumed [rotation] [(rotation, 1), (rotation, 0), (rotation, 2)] first &&
-      tree.checkNode assumed [rotation] [(rotation, 0), (rotation, 2), (rotation, 1)] second &&
-      tree.checkNode assumed [rotation] [(rotation, 0), (rotation, 1), (rotation, 2)] third
-  | _ => false
-
-/-- `checkRoot` in one pass: the cuts met, in order, or `none`. -/
+/-- Checks the root: the cuts met, in order, or `none`. -/
 def collectRoot : RotationNode → Option (List (List ℕ × List (ℕ × ℕ)))
   | .branch rotation [first, second, third] =>
     if rotation < tree.headings.length then
       match tree.collectNode [rotation] [(rotation, 1), (rotation, 0), (rotation, 2)] first,
         tree.collectNode [rotation] [(rotation, 0), (rotation, 2), (rotation, 1)] second,
         tree.collectNode [rotation] [(rotation, 0), (rotation, 1), (rotation, 2)] third with
-      | some firstCuts, some secondCuts, some thirdCuts => some (firstCuts ++ secondCuts ++ thirdCuts)
+      | some firstCuts, some secondCuts, some thirdCuts =>
+        some (firstCuts ++ secondCuts ++ thirdCuts)
       | _, _, _ => none
     else none
   | _ => none
 
-/-- A tree whose cuts, met in order, are exactly `assumed` passes `checkRoot`
-against them: one comparison instead of a lookup per cut. -/
-theorem checkRoot_of_collectRoot {assumed : List (List ℕ × List (ℕ × ℕ))} {root : RotationNode}
-    (collected : tree.collectRoot root = some assumed) : tree.checkRoot assumed root = true := by
-  unfold collectRoot at collected
-  split at collected
-  · next rotation first second third =>
-    split at collected
-    · next valid =>
-      split at collected
-      · next firstCuts secondCuts thirdCuts first_collected second_collected third_collected =>
-        cases collected
-        have first_checked := tree.checkNode_of_collectNode _ _ first first_collected
-          (assumed := firstCuts ++ secondCuts ++ thirdCuts) (fun pair member => by simp [member])
-        have second_checked := tree.checkNode_of_collectNode _ _ second second_collected
-          (assumed := firstCuts ++ secondCuts ++ thirdCuts) (fun pair member => by simp [member])
-        have third_checked := tree.checkNode_of_collectNode _ _ third third_collected
-          (assumed := firstCuts ++ secondCuts ++ thirdCuts) (fun pair member => by simp [member])
-        rw [List.append_assoc] at first_checked second_checked third_checked
-        simp [checkRoot, valid, first_checked, second_checked, third_checked]
-      · simp at collected
-    · simp at collected
-  · simp at collected
-
 def checkContext : Bool :=
   decide (0 < tree.heightNum ∧ 0 < tree.heightDen) && tree.headings.all Heading.valid
 
-def check : Bool := tree.checkContext && tree.checkRoot [] tree.root
+def check : Bool := tree.checkContext && decide (tree.collectRoot tree.root = some [])
 
 /-- `times θ e` is a contact time of edge `e` for every rotation `θ`. -/
 def Contacted (γ : ℝ → ℂ) (length : ℝ) (times : ℕ → ℕ → ℝ) : Prop :=
@@ -652,20 +557,28 @@ theorem leaf_sound {used : List ℕ} {visits : List (ℕ × ℕ)} {radius : ℕ}
       linarith
     nlinarith [mul_le_mul_of_nonneg_left value_le den_pos.le]
 
-theorem checkChildren_mem (assumed : List (List ℕ × List (ℕ × ℕ))) (used : List ℕ) :
-    ∀ (orders : List (List (ℕ × ℕ))) (children : List RotationNode),
-      tree.checkChildren assumed used orders children = true →
-      ∀ visits ∈ orders, ∃ child ∈ children, tree.checkNode assumed used visits child = true
-  | [], _, _ => by simp
-  | _ :: _, [], checked => by simp [checkChildren] at checked
-  | visits :: orders, child :: rest, checked => by
-    simp only [checkChildren, Bool.and_eq_true] at checked
-    intro other member
-    rcases List.mem_cons.mp member with same | later
-    · exact ⟨child, by simp, same ▸ checked.1⟩
-    · obtain ⟨node, inside, node_checked⟩ :=
-        checkChildren_mem assumed used orders rest checked.2 other later
-      exact ⟨node, List.mem_cons_of_mem _ inside, node_checked⟩
+theorem collectChildren_mem (used : List ℕ) :
+    ∀ (orders : List (List (ℕ × ℕ))) (children : List RotationNode)
+      {cuts : List (List ℕ × List (ℕ × ℕ))},
+      tree.collectChildren used orders children = some cuts →
+      ∀ visits ∈ orders, ∃ child ∈ children, ∃ childCuts,
+        tree.collectNode used visits child = some childCuts ∧ childCuts ⊆ cuts
+  | [], _, _, _ => by simp
+  | _ :: _, [], _, collected => by simp [collectChildren] at collected
+  | visits :: orders, child :: rest, cuts, collected => by
+    unfold collectChildren at collected
+    split at collected
+    · next first later child_collected rest_collected =>
+      cases collected
+      intro other member
+      rcases List.mem_cons.mp member with same | later_member
+      · exact ⟨child, by simp, first, by rw [same]; exact child_collected,
+          List.subset_append_left _ _⟩
+      · obtain ⟨node, inside, nodeCuts, node_collected, subset⟩ :=
+          collectChildren_mem used orders rest rest_collected other later_member
+        exact ⟨node, List.mem_cons_of_mem _ inside, nodeCuts, node_collected,
+          fun pair inside => List.mem_append_right _ (subset inside)⟩
+    · simp at collected
 
 theorem mem_triples {used : List ℕ} {item : ℕ × ℕ} (member : item ∈ triples used) :
     item.1 ∈ used ∧ item.2 < 3 := by
@@ -706,15 +619,25 @@ theorem triples_insert {used : List ℕ} {visits : List (ℕ × ℕ)} (perm : vi
     List.reverse_perm [(rotation, 0), (rotation, 1), (rotation, 2)]
   simpa [triples] using reversed.append perm
 
-theorem checkNode_sound {assumed : List (List ℕ × List (ℕ × ℕ))}
-    (assumed_sound : ∀ pair ∈ assumed, tree.Sound pair.1 pair.2) :
-    ∀ (node : RotationNode) (used : List ℕ) (visits : List (ℕ × ℕ)),
-      tree.checkNode assumed used visits node = true → tree.Sound used visits
-  | .leaf radius multipliers, used, visits, checked => tree.leaf_sound checked
-  | .branch rotation children, used, visits, checked => by
+/-- A node whose cuts are sound is sound. -/
+theorem collectNode_sound :
+    ∀ (node : RotationNode) (used : List ℕ) (visits : List (ℕ × ℕ))
+      {cuts : List (List ℕ × List (ℕ × ℕ))}, tree.collectNode used visits node = some cuts →
+      (∀ pair ∈ cuts, tree.Sound pair.1 pair.2) → tree.Sound used visits
+  | .leaf radius multipliers, used, visits, cuts, collected, _ => by
+    unfold collectNode at collected
+    split at collected
+    · next checked => exact tree.leaf_sound checked
+    · simp at collected
+  | .branch rotation children, used, visits, cuts, collected, cuts_sound => by
     intro γ length times lipschitz origin contacted used_valid distinct perm reaches standard
-    simp only [checkNode, Bool.and_eq_true, decide_eq_true_eq] at checked
-    obtain ⟨⟨rotation_valid, fresh⟩, children_checked⟩ := checked
+    unfold collectNode at collected
+    split at collected
+    swap
+    · simp at collected
+    rename_i valid
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at valid
+    obtain ⟨rotation_valid, fresh⟩ := valid
     obtain ⟨contact_times, _⟩ := contacted rotation rotation_valid
     have meets := fun edge => (contact_times edge)
     obtain ⟨first, first_small, first_reaches⟩ :=
@@ -772,37 +695,20 @@ theorem checkNode_sound {assumed : List (List ℕ × List (ℕ × ℕ))}
           List.mem_flatMap.mpr ⟨_,
             List.mem_filter.mpr ⟨second_member, deque _ second_sublist second_reaches⟩,
             List.mem_filter.mpr ⟨third_member, deque _ (List.Sublist.refl _) third_reaches⟩⟩⟩
-    obtain ⟨node, node_member, node_checked⟩ :=
-      tree.checkChildren_mem assumed _ _ children children_checked _ member
-    exact checkNode_sound assumed_sound node _ _ node_checked lipschitz origin contacted
+    obtain ⟨node, node_member, nodeCuts, node_collected, subset⟩ :=
+      tree.collectChildren_mem _ _ children collected _ member
+    exact collectNode_sound node _ _ node_collected
+      (fun pair inside => cuts_sound pair (subset inside)) lipschitz origin contacted
       child_valid child_distinct child_perm third_reaches standard
-  | .cut, used, visits, checked => by
-    simp only [checkNode, decide_eq_true_eq] at checked
-    exact assumed_sound _ checked
+  | .cut, used, visits, cuts, collected, cuts_sound => by
+    unfold collectNode at collected
+    cases collected
+    exact cuts_sound _ (List.mem_singleton_self _)
 termination_by node => node
 decreasing_by
   have smaller := List.sizeOf_lt_of_mem node_member
   simp only [RotationNode.branch.sizeOf_spec]
   omega
-
-/-- Checks the nodes of the given pairs one by one, assuming nothing. -/
-def checkCuts : List (List ℕ × List (ℕ × ℕ)) → List RotationNode → Bool
-  | [], [] => true
-  | pair :: rest, node :: nodes => tree.checkNode [] pair.1 pair.2 node && checkCuts rest nodes
-  | _, _ => false
-
-theorem sound_of_checkCuts :
-    ∀ (cuts : List (List ℕ × List (ℕ × ℕ))) (nodes : List RotationNode),
-      tree.checkCuts cuts nodes = true → ∀ pair ∈ cuts, tree.Sound pair.1 pair.2
-  | [], _, _ => by simp
-  | _ :: _, [], checked => by simp [checkCuts] at checked
-  | pair :: rest, node :: nodes, checked => by
-    simp only [checkCuts, Bool.and_eq_true] at checked
-    intro member inside
-    rcases List.mem_cons.mp inside with same | later
-    · subst same
-      exact tree.checkNode_sound (assumed := []) (by simp) node _ _ checked.1
-    · exact sound_of_checkCuts rest nodes checked.2 member later
 
 def rootRotation : RotationNode → ℕ
   | .branch rotation _ => rotation
@@ -810,42 +716,55 @@ def rootRotation : RotationNode → ℕ
 
 /-- When edge 0 of the first rotation is met before its edge 2, one of the
 three root children applies. -/
-theorem root_bound {assumed : List (List ℕ × List (ℕ × ℕ))}
-    (assumed_sound : ∀ pair ∈ assumed, tree.Sound pair.1 pair.2) {γ : ℝ → ℂ} {length : ℝ}
+theorem root_bound {cuts : List (List ℕ × List (ℕ × ℕ))}
+    (cuts_sound : ∀ pair ∈ cuts, tree.Sound pair.1 pair.2) {γ : ℝ → ℂ} {length : ℝ}
     {times : ℕ → ℕ → ℝ} (lipschitz : LipschitzWith 1 γ) (origin : γ 0 = 0)
     (contacted : tree.Contacted γ length times)
     (standard : tree.pruning = true → tree.Standard length times) :
-    ∀ root : RotationNode, tree.checkRoot assumed root = true →
+    ∀ root : RotationNode, tree.collectRoot root = some cuts →
       rootRotation root < tree.headings.length ∧
         (times (rootRotation root) 0 ≤ times (rootRotation root) 2 →
           (tree.target : ℝ) ≤ length)
-  | .branch rotation [first, second, third], checked => by
-    simp only [checkRoot, Bool.and_eq_true, decide_eq_true_eq] at checked
-    obtain ⟨⟨⟨rotation_valid, first_checked⟩, second_checked⟩, third_checked⟩ := checked
+  | .branch rotation [first, second, third], collected => by
+    simp only [collectRoot] at collected
+    split at collected
+    swap
+    · simp at collected
+    rename_i rotation_valid
+    split at collected
+    swap
+    · simp at collected
+    rename_i firstCuts secondCuts thirdCuts first_collected second_collected third_collected
+    cases collected
     refine ⟨rotation_valid, fun ordered => ?_⟩
     obtain ⟨within, _⟩ := contacted rotation rotation_valid
     have used_valid : ∀ other ∈ [rotation], other < tree.headings.length := by
       simpa using rotation_valid
     have single : triples [rotation] = [(rotation, 0), (rotation, 1), (rotation, 2)] := by
       simp [triples]
-    have sound := fun node visits
-        (checked : tree.checkNode assumed [rotation] visits node = true) perm reaches =>
-      tree.checkNode_sound assumed_sound node [rotation] visits checked lipschitz origin contacted
+    have sound := fun node visits nodeCuts
+        (node_collected : tree.collectNode [rotation] visits node = some nodeCuts)
+        (inside : ∀ pair ∈ nodeCuts, pair ∈ firstCuts ++ secondCuts ++ thirdCuts) perm reaches =>
+      tree.collectNode_sound node [rotation] visits node_collected
+        (fun pair member => cuts_sound pair (inside pair member)) lipschitz origin contacted
         used_valid (List.nodup_singleton rotation) perm reaches standard
     rcases le_total (times rotation 1) (times rotation 0) with middle_first | edge_zero_first
-    · refine sound first _ first_checked (by rw [single]; exact List.Perm.swap _ _ _) ?_
+    · refine sound first _ _ first_collected (fun pair member => by simp [member])
+        (by rw [single]; exact List.Perm.swap _ _ _) ?_
       exact ⟨_, (within 1).1, rfl, _, middle_first, rfl, _, ordered, rfl, (within 2).2⟩
     rcases le_total (times rotation 1) (times rotation 2) with middle_second | middle_last
-    · refine sound third _ third_checked (by rw [single]) ?_
+    · refine sound third _ _ third_collected (fun pair member => by simp [member])
+        (by rw [single]) ?_
       exact ⟨_, (within 0).1, rfl, _, edge_zero_first, rfl, _, middle_second, rfl, (within 2).2⟩
-    · refine sound second _ second_checked (by rw [single]; exact (List.Perm.swap _ _ _).cons _) ?_
+    · refine sound second _ _ second_collected (fun pair member => by simp [member])
+        (by rw [single]; exact (List.Perm.swap _ _ _).cons _) ?_
       exact ⟨_, (within 0).1, rfl, _, ordered, rfl, _, middle_last, rfl, (within 1).2⟩
-  | .leaf _ _, checked => by simp [checkRoot] at checked
-  | .cut, checked => by simp [checkRoot] at checked
-  | .branch _ [], checked => by simp [checkRoot] at checked
-  | .branch _ [_], checked => by simp [checkRoot] at checked
-  | .branch _ [_, _], checked => by simp [checkRoot] at checked
-  | .branch _ (_ :: _ :: _ :: _ :: _), checked => by simp [checkRoot] at checked
+  | .leaf _ _, collected => by simp [collectRoot] at collected
+  | .cut, collected => by simp [collectRoot] at collected
+  | .branch _ [], collected => by simp [collectRoot] at collected
+  | .branch _ [_], collected => by simp [collectRoot] at collected
+  | .branch _ [_, _], collected => by simp [collectRoot] at collected
+  | .branch _ (_ :: _ :: _ :: _ :: _), collected => by simp [collectRoot] at collected
 
 /-- Walking the plan backwards meets the same contact points. -/
 theorem contacted_reverse {γ : ℝ → ℂ} {length : ℝ} {times : ℕ → ℕ → ℝ}
@@ -908,9 +827,9 @@ theorem contacted_of_escapes (context : tree.checkContext = true)
   exact ⟨times, fun rotation rotation_valid => chosen rotation rotation_valid⟩
 
 /-- A checked root bounds every plan whose contacts it covers, walked either way. -/
-theorem target_le_of_contacted {assumed : List (List ℕ × List (ℕ × ℕ))}
-    (assumed_sound : ∀ pair ∈ assumed, tree.Sound pair.1 pair.2) {root : RotationNode}
-    (checked : tree.checkRoot assumed root = true) {γ : ℝ → ℂ} {length : ℝ}
+theorem target_le_of_contacted {cuts : List (List ℕ × List (ℕ × ℕ))}
+    (cuts_sound : ∀ pair ∈ cuts, tree.Sound pair.1 pair.2) {root : RotationNode}
+    (collected : tree.collectRoot root = some cuts) {γ : ℝ → ℂ} {length : ℝ}
     {times : ℕ → ℕ → ℝ} (lipschitz : LipschitzWith 1 γ) (origin : γ 0 = 0)
     (contacted : tree.Contacted γ length times)
     (forward : tree.pruning = true → tree.Standard length times)
@@ -918,21 +837,21 @@ theorem target_le_of_contacted {assumed : List (List ℕ × List (ℕ × ℕ))}
       tree.Standard length fun rotation edge => length - times rotation edge) :
     (tree.target : ℝ) ≤ length := by
   obtain ⟨_, ahead⟩ :=
-    tree.root_bound assumed_sound lipschitz origin contacted forward root checked
+    tree.root_bound cuts_sound lipschitz origin contacted forward root collected
   rcases le_or_gt (times (rootRotation root) 0) (times (rootRotation root) 2)
     with ordered | reversed
   · exact ahead ordered
-  · obtain ⟨_, behind⟩ := tree.root_bound assumed_sound (reverse_lipschitz lipschitz length)
-      (by simp) (tree.contacted_reverse contacted) backward root checked
+  · obtain ⟨_, behind⟩ := tree.root_bound cuts_sound (reverse_lipschitz lipschitz length)
+      (by simp) (tree.contacted_reverse contacted) backward root collected
     exact behind (by linarith)
 
-/-- A checked root, given its assumed cuts, bounds Bellman's constant; a
+/-- A checked root, given its cuts, bounds Bellman's constant; a
 pruning tree also needs `DequeHypothesis`. -/
-theorem target_le_of_checkRoot (context : tree.checkContext = true)
+theorem target_le_of_collectRoot (context : tree.checkContext = true)
     (below : (tree.heightNum : ℝ) / tree.heightDen ≤ height)
-    {assumed : List (List ℕ × List (ℕ × ℕ))}
-    (assumed_sound : ∀ pair ∈ assumed, tree.Sound pair.1 pair.2) {root : RotationNode}
-    (checked : tree.checkRoot assumed root = true)
+    {cuts : List (List ℕ × List (ℕ × ℕ))}
+    (cuts_sound : ∀ pair ∈ cuts, tree.Sound pair.1 pair.2) {root : RotationNode}
+    (collected : tree.collectRoot root = some cuts)
     (deque : tree.pruning = true → tree.DequeHypothesis := by
       exact fun pruning => absurd pruning (by decide)) :
     (tree.target : ℝ) ≤ bellmanConstant := by
@@ -942,12 +861,12 @@ theorem target_le_of_checkRoot (context : tree.checkContext = true)
   · have unpruned : ∀ {claim : Prop}, tree.pruning = true → claim := fun pruned =>
       absurd (pruning.symm.trans pruned) (by decide)
     obtain ⟨times, contacted⟩ := tree.contacted_of_escapes context below lipschitz origin escapes
-    exact tree.target_le_of_contacted assumed_sound checked lipschitz origin contacted unpruned
+    exact tree.target_le_of_contacted cuts_sound collected lipschitz origin contacted unpruned
       unpruned
   · refine le_of_forall_pos_le_add fun slack positive => ?_
     obtain ⟨standard, standardLength, times, standard_lipschitz, standard_origin, shorter,
       contacted, forward, backward⟩ := deque pruning lipschitz origin escapes slack positive
-    have bound := tree.target_le_of_contacted assumed_sound checked standard_lipschitz
+    have bound := tree.target_le_of_contacted cuts_sound collected standard_lipschitz
       standard_origin contacted (fun _ => forward) fun _ => backward
     linarith
 
@@ -956,9 +875,44 @@ theorem target_le_bellmanConstant (checked : tree.check = true)
     (deque : tree.pruning = true → tree.DequeHypothesis := by
       exact fun pruning => absurd pruning (by decide)) :
     (tree.target : ℝ) ≤ bellmanConstant := by
-  simp only [check, Bool.and_eq_true] at checked
-  exact tree.target_le_of_checkRoot checked.1 below (assumed := []) (by simp) checked.2 deque
+  simp only [check, Bool.and_eq_true, decide_eq_true_eq] at checked
+  exact tree.target_le_of_collectRoot checked.1 below (cuts := []) (by simp) checked.2 deque
 
 end RotationTree
+
+/-! ### The rational height -/
+
+/-- Rational height used by the generated trees, just below `tan 80° / 2`. -/
+def gibbsHeight : ℚ := 2835640909 / 1000000000
+
+theorem gibbsHeight_le : (gibbsHeight : ℝ) ≤ height := by
+  have sine_small : sin10 < 1736481776671 / 10000000000000 := by
+    -- `4s³ − 3s + 1/2` vanishes at `sin 10°` and decreases on `[0, 1/2]`.
+    have below_angle : sin10 < π / 18 := Real.sin_lt (by positivity)
+    have pi_bound := Real.pi_lt_d2
+    have cubic := triple_sin
+    have positive := sin10_pos
+    have small : sin10 < 7 / 40 := by linarith
+    obtain ⟨bound, bound_def⟩ : ∃ bound : ℝ, bound = 1736481776671 / 10000000000000 :=
+      ⟨_, rfl⟩
+    rw [← bound_def]
+    have decreasing : 4 * (sin10 ^ 2 + sin10 * bound + bound ^ 2) - 3 < 0 := by
+      rw [bound_def]; nlinarith
+    have factored : (sin10 - bound) * (4 * (sin10 ^ 2 + sin10 * bound + bound ^ 2) - 3) =
+        (4 * sin10 ^ 3 - 3 * sin10) - (4 * bound ^ 3 - 3 * bound) := by ring
+    have at_bound : 4 * bound ^ 3 - 3 * bound < -1 / 2 := by rw [bound_def]; norm_num
+    by_contra too_big
+    push Not at too_big
+    have := mul_nonpos_of_nonneg_of_nonpos (sub_nonneg.mpr too_big) decreasing.le
+    linarith
+  have positive := sin10_pos
+  have cosine := two_height_mul
+  have unit := pythagoras
+  have cosine_pos := cos10_pos
+  unfold gibbsHeight
+  push_cast
+  by_contra too_high
+  push Not at too_high
+  nlinarith [mul_lt_mul_of_pos_right too_high (mul_pos positive (by norm_num : (0:ℝ) < 2))]
 
 end BellmanForest

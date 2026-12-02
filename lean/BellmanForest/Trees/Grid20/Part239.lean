@@ -1058,23 +1058,23 @@ noncomputable def grid20Node12360 : RotationNode := .branch 2 [
     grid20Node12358,
     grid20Node12359]
 
-theorem grid20_cut1256 : grid20.checkNode [] [8, 1, 0] [(8, 0), (0, 1), (1, 1), (8, 1), (0, 0), (8, 2), (1, 0), (1, 2), (0, 2)] grid20Node12350 = true := by
+theorem grid20_cut1256 : grid20.collectNode [8, 1, 0] [(8, 0), (0, 1), (1, 1), (8, 1), (0, 0), (8, 2), (1, 0), (1, 2), (0, 2)] grid20Node12350 = some [] := by
   decide +kernel
 
-theorem grid20_cut1257 : grid20.checkNode [] [6, 8, 1, 0] [(8, 0), (0, 1), (6, 2), (1, 1), (0, 0), (6, 1), (8, 2), (8, 1), (1, 0), (1, 2), (6, 0), (0, 2)] grid20Node12355 = true := by
+theorem grid20_cut1257 : grid20.collectNode [6, 8, 1, 0] [(8, 0), (0, 1), (6, 2), (1, 1), (0, 0), (6, 1), (8, 2), (8, 1), (1, 0), (1, 2), (6, 0), (0, 2)] grid20Node12355 = some [] := by
   decide +kernel
 
-theorem grid20_cut1258 : grid20.checkNode [] [6, 8, 1, 0] [(8, 0), (0, 1), (1, 1), (6, 2), (0, 0), (6, 1), (8, 2), (8, 1), (1, 0), (1, 2), (6, 0), (0, 2)] grid20Node12360 = true := by
+theorem grid20_cut1258 : grid20.collectNode [6, 8, 1, 0] [(8, 0), (0, 1), (1, 1), (6, 2), (0, 0), (6, 1), (8, 2), (8, 1), (1, 0), (1, 2), (6, 0), (0, 2)] grid20Node12360 = some [] := by
   decide +kernel
 
 theorem grid20_part239_sound : ∀ pair ∈ grid20Cuts239, grid20.Sound pair.1 pair.2 := by
   unfold grid20Cuts239
-  exact List.forall_mem_cons.mpr ⟨grid20.checkNode_sound (assumed := [])
-      (List.forall_mem_nil _) _ _ _ grid20_cut1256,
-    List.forall_mem_cons.mpr ⟨grid20.checkNode_sound (assumed := [])
-      (List.forall_mem_nil _) _ _ _ grid20_cut1257,
-    List.forall_mem_cons.mpr ⟨grid20.checkNode_sound (assumed := [])
-      (List.forall_mem_nil _) _ _ _ grid20_cut1258,
+  exact List.forall_mem_cons.mpr ⟨grid20.collectNode_sound _ _ _
+      grid20_cut1256 (List.forall_mem_nil _),
+    List.forall_mem_cons.mpr ⟨grid20.collectNode_sound _ _ _
+      grid20_cut1257 (List.forall_mem_nil _),
+    List.forall_mem_cons.mpr ⟨grid20.collectNode_sound _ _ _
+      grid20_cut1258 (List.forall_mem_nil _),
     List.forall_mem_nil _⟩⟩⟩
 
 end BellmanForest

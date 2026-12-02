@@ -338,12 +338,12 @@ def part_theorems(name, number, first_cut, checked):
     lines = []
     for offset, (used, visits, term) in enumerate(checked):
         lines += [f"theorem {name}_cut{first_cut + offset} : "
-                  f"{name}.checkNode [] {used} {visits} {term} = true := by",
+                  f"{name}.collectNode {used} {visits} {term} = some [] := by",
                   "  decide +kernel", ""]
     sound = "List.forall_mem_nil _"
     for offset in reversed(range(len(checked))):
-        sound = (f"List.forall_mem_cons.mpr ⟨{name}.checkNode_sound (assumed := [])\n"
-                 f"      (List.forall_mem_nil _) _ _ _ {name}_cut{first_cut + offset},\n    {sound}⟩")
+        sound = (f"List.forall_mem_cons.mpr ⟨{name}.collectNode_sound _ _ _\n"
+                 f"      {name}_cut{first_cut + offset} (List.forall_mem_nil _),\n    {sound}⟩")
     return lines + [
         f"theorem {name}_part{number}_sound : ∀ pair ∈ {name}Cuts{number}, "
         f"{name}.Sound pair.1 pair.2 := by",
@@ -393,8 +393,8 @@ def split_files(path, name, limit, directory):
     base += tree_definition(emitter, name, root)
     base += [
         f"theorem {name}_context : {name}.checkContext = true := by decide +kernel", "",
-        f"theorem {name}_top : {name}.checkRoot {name}Cuts {name}.root = true :=",
-        f"  {name}.checkRoot_of_collectRoot (by decide +kernel)", "", "end BellmanForest", "",
+        f"theorem {name}_top : {name}.collectRoot {name}.root = some {name}Cuts := by",
+        "  decide +kernel", "", "end BellmanForest", "",
     ]
     write(os.path.join(directory, "Base.lean"), base)
 
@@ -422,7 +422,7 @@ def split_files(path, name, limit, directory):
     ]
     lines += bound_theorem(
         emitter, name,
-        f"{name}.target_le_of_checkRoot {name}_context {name}_height\n"
+        f"{name}.target_le_of_collectRoot {name}_context {name}_height\n"
         f"    {name}_cuts_sound {name}_top", f"{name}_context")
     write(os.path.join(directory, "Bound.lean"), lines)
     print(f"{len(emitter.cuts)} cuts, {len(parts)} parts, top "
