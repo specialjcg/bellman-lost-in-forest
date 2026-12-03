@@ -62,6 +62,9 @@ enum Command {
         /// With `--exact`, use only the multiples of this step, in degrees.
         #[arg(long)]
         atoms_step: Option<f64>,
+        /// With `--exact`, use only these rotations, in degrees (comma separated).
+        #[arg(long, value_delimiter = ',', conflicts_with = "atoms_step")]
+        atoms: Option<Vec<f64>>,
     },
     /// Lower bound restricted to the rotations where Gibbs' path is tight:
     /// does this finite family alone force length 2?
@@ -439,15 +442,13 @@ const EXACT_TARGET_DENOMINATOR: i64 = 1_000_000;
 
 fn exact_rotation_bound(
     limits: RotationLimits,
-    atoms_step: Option<f64>,
+    atoms: Option<Vec<f64>>,
     output: Option<&Path>,
 ) -> Result<()> {
     let forest = ExactForest::below_gibbs();
     let target = rational_below(limits.target, EXACT_TARGET_DENOMINATOR);
-    let certificate = match atoms_step {
-        Some(step) => {
-            rotation_certificate::build_from_atoms(&forest, &atom_grid(step)?.atoms(), limits)?
-        }
+    let certificate = match atoms {
+        Some(atoms) => rotation_certificate::build_from_atoms(&forest, &atoms, limits)?,
         None => rotation_certificate::build(&forest, limits)?,
     };
     println!(
@@ -521,6 +522,7 @@ fn main() -> Result<()> {
             exact,
             out,
             atoms_step,
+            atoms,
         } => {
             let limits = RotationLimits {
                 target,
@@ -529,7 +531,14 @@ fn main() -> Result<()> {
                 bitonic,
             };
             if exact {
-                exact_rotation_bound(limits, atoms_step, out.as_deref())
+                let atoms = match (atoms, atoms_step) {
+                    (Some(degrees), _) => {
+                        Some(degrees.iter().map(|degree| degree.to_radians()).collect())
+                    }
+                    (None, Some(step)) => Some(atom_grid(step)?.atoms()),
+                    (None, None) => None,
+                };
+                exact_rotation_bound(limits, atoms, out.as_deref())
             } else {
                 rotation_bound(limits)
             }
