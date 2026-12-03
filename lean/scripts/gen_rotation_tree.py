@@ -15,6 +15,9 @@ Usage:
   python3 gen_rotation_tree.py tree.json name > BellmanForest/Trees/Name.lean
   python3 gen_rotation_tree.py tree.json name --split limit BellmanForest/Trees/Name
     writes Name/Base.lean, Name/PartK.lean and Name/Bound.lean
+  --verify-orders recomputes the child orders the certificate records (cubic
+    in the order length per node): the kernel recomputes them anyway, this only
+    reports a mismatch before the Lean build instead of during it.
 """
 
 import json
@@ -119,9 +122,10 @@ def deque_ordered(directions):
 
 
 class Emitter:
-    def __init__(self, tree, name, cut_limit=None):
+    def __init__(self, tree, name, cut_limit=None, verify_orders=False):
         self.name = name
         self.cut_limit = cut_limit
+        self.verify_orders = verify_orders
         self.nodes = tree["nodes"]
         self.target = Fraction(tree["target"])
         height = Fraction(tree["height"])
@@ -204,15 +208,18 @@ class Emitter:
         """Lean's `childOrders`: edge 0, then 1, then 2 inserted, a pruning tree
         keeping deque orders after each insertion. Orders the certificate lists
         must agree, or Lean would reject the tree."""
+        recorded = [self.nodes[child].get("visits") for child in node["children"]]
+        listed = None
+        if all(child_visit is not None for child_visit in recorded):
+            listed = [tuple(tuple(contact) for contact in child_visit) for child_visit in recorded]
+            if not self.verify_orders:
+                return listed
         orders = [tuple(visits)]
         for edge in range(3):
             orders = [order for previous in orders for order in insertions((rotation, edge), previous)
                       if self.is_kept(order)]
-        recorded = [self.nodes[child].get("visits") for child in node["children"]]
-        if all(child_visit is not None for child_visit in recorded):
-            listed = [tuple(tuple(contact) for contact in child_visit) for child_visit in recorded]
-            if listed != orders:
-                sys.exit(f"recorded child orders below {visits} differ from Lean's")
+        if listed is not None and listed != orders:
+            sys.exit(f"recorded child orders below {visits} differ from Lean's")
         return orders
 
     def is_kept(self, visits):
@@ -306,9 +313,9 @@ def load(path):
     return tree
 
 
-def single_file(path, name):
+def single_file(path, name, verify_orders):
     tree = load(path)
-    emitter = Emitter(tree, name)
+    emitter = Emitter(tree, name, verify_orders=verify_orders)
     root = emitter.root()
     lines = header(bound_imports(emitter, ["BellmanForest.RotationTree"]),
                    f"lower bound {float(emitter.target)},\n"
@@ -367,9 +374,9 @@ def balanced(leaves, combine):
     return combine(balanced(leaves[:middle], combine), balanced(leaves[middle:], combine))
 
 
-def split_files(path, name, limit, directory):
+def split_files(path, name, limit, directory, verify_orders):
     tree = load(path)
-    emitter = Emitter(tree, name, cut_limit=limit)
+    emitter = Emitter(tree, name, cut_limit=limit, verify_orders=verify_orders)
     root = emitter.root()
     parts = pack(emitter.cuts, limit)
     module = directory.rstrip("/").replace("/", ".")
@@ -430,7 +437,9 @@ def split_files(path, name, limit, directory):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 6 and sys.argv[3] == "--split":
-        split_files(sys.argv[1], sys.argv[2], int(sys.argv[4]), sys.argv[5])
+    verify = "--verify-orders" in sys.argv
+    arguments = [argument for argument in sys.argv if argument != "--verify-orders"]
+    if len(arguments) == 6 and arguments[3] == "--split":
+        split_files(arguments[1], arguments[2], int(arguments[4]), arguments[5], verify)
     else:
-        single_file(sys.argv[1], sys.argv[2])
+        single_file(arguments[1], arguments[2], verify)
