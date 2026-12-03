@@ -392,8 +392,10 @@ def split_files(path, name, limit, directory, verify_orders):
         pairs = ",\n    ".join(f"({emitter.lean_used(cut[0])}, {emitter.lean_visits(cut[1])})"
                                for cut in part)
         base += [f"def {name}Cuts{number} : {pair_type} := [\n    {pairs}]", ""]
+    # `++` elaborates through `binop%`, which flattens the whole tree before
+    # analysing it: past a few thousand parts that exceeds maxRecDepth.
     nested = balanced([f"{name}Cuts{number}" for number in range(len(parts))],
-                      lambda left, right: f"({left} ++ {right})")
+                      lambda left, right: f"(HAppend.hAppend {left} {right})")
     base += [f"def {name}Cuts : {pair_type} := {nested}", ""]
     for definition in emitter.definitions:
         base += [definition, ""]
