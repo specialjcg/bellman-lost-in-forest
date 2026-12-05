@@ -14,6 +14,12 @@
   axiomes standard seulement, hors du build par défaut. Arbre de 552 628 nœuds
   sur les 18 multiples de 20°, découpé en 683 parties ; à 0,0007 de la valeur
   exacte de la grille, 2 cos 10° ≈ 1,96962.
+- **Prouvé hors dépôt** : `79/40 ≤ bellmanConstant` (`grid10_bound`), axiomes
+  standard seulement. Arbre de 4 731 833 nœuds sur les 36 multiples de 10°,
+  découpé en 5 732 parties ; 5 734 fichiers, 2,6 Go, non commités. Même
+  chaîne que la grille 20° avec `--atoms-step 10 --target 1.975
+  --node-budget 30000000` et `grid10` / `Trees/Grid10`. Le sommet (`Base`)
+  demande 341 Go : à construire sur une grosse machine.
   - `Reaches.lean` : visites rencontrées dans l'ordre (`Reaches`), et une
     visite de plus s'insère quelque part dans l'ordre (`reaches_insert`).
   - `RotationTree.lean` : les translations sont éliminées. Pour une rotation
@@ -44,7 +50,7 @@
     (`lake build BellmanForest.Trees.Grid20.PartK` sous `xargs -P N`), puis
     `Bound`.
 
-Bornes prouvées au fil du projet, toutes impliquées par `grid20_bound` ; les
+Bornes prouvées au fil du projet, celles sous 1,969 impliquées par `grid20_bound` ; les
 arbres antérieurs (méthode par placements, `ProofTree.lean`, puis grilles
 plus grossières) ont été retirés et restent dans l'historique git :
 
@@ -55,6 +61,7 @@ plus grossières) ont été retirés et restent dans l'historique git :
 | 1,783 (grille 40°) | 72 922 | 44 s | ~21 h CPU (avant élagage par insertion) |
 | 1,882 (grille 30°) | 304 845 | 13 min | 11,7 h CPU, 59 min sur 12 cœurs |
 | 1,969 (grille 20°) | 552 628 | 9 min | 14,3 h CPU, 2 h 09 sur 12 cœurs, ≤ 20 Go/fichier |
+| 1,975 (grille 10°) | 4 731 833 | 6,5 h | 270 h CPU, 17 h sur 16 cœurs ; sommet 341 Go, ≤ 50 Go/partie |
 
 - `sorry` restant : `gibbs_conjecture` — le problème ouvert. Aucune grille finie de
   rotations ne semble atteindre 2 ; l'analyse locale numérique (`bellman-cli gibbs-local`,
