@@ -7,8 +7,10 @@ Checks, in floating point:
 1. closed forms of the 9 kink values: the side length at the 3 base positions,
    side * cos(70 deg - corner angle) / cos(10 deg) at the 6 leg positions;
 2. first-order multipliers: grad(length) = sum_i y_i grad(kink_i), either with y = 1 on the two
-   base positions of the path sides, or with y = 2/3, 2/3, 1/3, 1/3 on four leg positions only;
-3. sharpness: every first-order move keeping the 6 leg kink values >= 1 lengthens the path.
+   base positions of the path sides, or with y = 2/3, 2/3, 1/3, 1/3 on four leg positions only, or
+   on the three positions where the chord ES lies along an edge of the forest (20, 120, 220 deg);
+3. sharpness: every first-order move keeping the 6 leg kink values >= 1 lengthens the path, and so
+   does every move keeping the 3 chord kink values >= 1.
 
 Needs numpy. Usage: python3 scripts/local_certificate.py
 """
@@ -41,6 +43,8 @@ KINK_SIDE_AND_CORNER = {
 }
 BASE_MULTIPLIERS = {0: 1.0, 240: 1.0}
 LEG_MULTIPLIERS = {20: 2 / 3, 220: 2 / 3, 260: 1 / 3, 340: 1 / 3}
+CHORD_LEG_WEIGHT = math.sqrt(3) / (math.sqrt(3) + math.tan(APEX_HALF_ANGLE))
+CHORD_MULTIPLIERS = {20: CHORD_LEG_WEIGHT, 120: 2 - 2 * CHORD_LEG_WEIGHT, 220: CHORD_LEG_WEIGHT}
 WINDOW_DEGREES = 9.0
 SEARCH_ROUNDS = 90
 DIFFERENCE_STEP = 1e-6
@@ -124,17 +128,23 @@ def main():
     tights = list(KINK_SIDE_AND_CORNER)
     jacobian = np.array([gradient(lambda points, tight=tight: kink_value(points, tight)) for tight in tights]) @ basis
     length_gradient = gradient(path_length) @ basis
-    for multipliers in (BASE_MULTIPLIERS, LEG_MULTIPLIERS):
+    for multipliers in (BASE_MULTIPLIERS, LEG_MULTIPLIERS, CHORD_MULTIPLIERS):
         weights = np.array([multipliers.get(tight, 0.0) for tight in tights])
         assert np.linalg.norm(jacobian.T @ weights - length_gradient) < 1e-6, multipliers
 
     leg_rows = [row for row, tight in enumerate(tights) if KINK_SIDE_AND_CORNER[tight][1] is not None]
     growth = slowest_growth(jacobian[leg_rows], length_gradient)
     assert growth > EXPECTED_GROWTH, growth
+    chord_rows = [row for row, tight in enumerate(tights) if tight in CHORD_MULTIPLIERS]
+    chord_growth = slowest_growth(jacobian[chord_rows], length_gradient)
+    assert chord_growth > EXPECTED_GROWTH, chord_growth
 
     print(f"closed forms: largest gap {worst_gap:.1e} over {SAMPLE_COUNT} triangles")
     print(f"multipliers on base positions {BASE_MULTIPLIERS} and on leg positions {LEG_MULTIPLIERS}: checked")
+    chord_weights = {tight: round(weight, 4) for tight, weight in CHORD_MULTIPLIERS.items()}
+    print(f"multipliers on chord positions {chord_weights}: checked")
     print(f"sharpness with the 6 leg positions only: length grows by at least {growth:.4f} per unit move")
+    print(f"sharpness with the 3 chord positions only: length grows by at least {chord_growth:.4f} per unit move")
 
 
 if __name__ == "__main__":

@@ -53,7 +53,14 @@ non prouvé.
 Chemins à deux segments ([docs/theoreme-local.md](docs/theoreme-local.md), `scripts/local_certificate.py`) : les 9
 valeurs de coin ont une forme close ; 4 rotations (20°, 220°, 260°, 340°, poids 2/3, 2/3, 1/3, 1/3) forcent la
 longueur 2, sans les positions « sur la base » ; minimum pointu (croissance ≥ 0,2558). Esquisse de preuve par
-Jensen. Courbes quelconques proches de Gibbs : ouvert.
+Jensen.
+
+Chemins à plusieurs sommets (`scripts/multi_vertex_test.py`, numérique) : une bosse sur un côté du chemin relâche
+les 3 rotations où ce côté longe un bord de la forêt. Les 4 rotations ci-dessus ne certifient donc que les chemins
+à deux segments : un V de 58° avec une bosse de 0,025 sur chaque côté sort autour d'elles avec une longueur 1,9974.
+Seules résistent au test les 3 rotations où la corde joignant les deux bouts du chemin longe un bord (20°, 120°,
+220°, poids 0,9076, 0,1848, 0,9076) : aucun chemin à 10 sommets trouvé sous 2. Courbes quelconques proches de
+Gibbs : ouvert.
 
 ## Méthode
 
@@ -72,6 +79,8 @@ Jensen. Courbes quelconques proches de Gibbs : ouvert.
 - `lean/` : énoncé formel, arbres de preuve générés (`scripts/gen_rotation_tree.py`).
 - `scripts/grid_ceiling.py` : plafond d'une grille de rotations, vérifié contre sa forme close.
 - `scripts/local_certificate.py` : analyse locale des chemins à deux segments (formes closes, multiplicateurs).
+- `scripts/multi_vertex_test.py` : test des certificats locaux sur des chemins à plusieurs sommets (bosses,
+  crochets, descentes).
 
 ```bash
 cargo run --release -p bellman-cli -- atom-bound --bitonic --symmetric --atoms-step 20

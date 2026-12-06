@@ -1,0 +1,232 @@
+"""Numerical test of the local conjecture on paths with several vertices near Gibbs' path.
+
+A kink value is the minimum of the scale over a window of rotations around a tight rotation of
+Gibbs' path. ratio(path, rotations) = length / smallest kink value over these rotations: the length
+of the copy of the path rescaled to just escape around them. A set of tight rotations can certify
+the local conjecture only if no nearby path has a ratio below 2.
+
+At each tight rotation one side of the triangle S, C, E lies along an edge of the forest: SC at 0,
+100 and 260 deg, CE at 140, 240 and 340 deg, and the chord ES, which is not part of the path, at
+20, 120 and 220 deg.
+
+Checks, in floating point:
+1. an outward bump on a side of the path relaxes exactly the three rotations of that side, so the
+   chord rotations are the only ones no bump relaxes;
+2. hence the four leg rotations that certify two-segment paths (20, 220, 260, 340) fail, and so do
+   the six leg rotations: V-shaped paths with a bump on each side have a ratio below 2;
+3. hooks at the ends never shorten the path;
+4. descents on 10-vertex paths find again a ratio below 2 for these two sets, and none with the
+   three chord rotations alone or with all rotations.
+
+Needs numpy. Usage: python3 scripts/multi_vertex_test.py
+"""
+import functools
+import math
+
+import numpy as np
+
+from local_certificate import (
+    CHORD_MULTIPLIERS,
+    EDGE_LENGTHS,
+    EDGE_NORMALS,
+    GIBBS_PATH,
+    KINK_SIDE_AND_CORNER,
+    LEG_MULTIPLIERS,
+    TWICE_FOREST_AREA,
+    WINDOW_DEGREES,
+)
+
+START, CORNER, END = GIBBS_PATH
+GIBBS_LENGTH = 2.0
+GIBBS_APEX = 60.0
+AXIS_HEADING = 150.0
+EDGE_NORMAL_HEADINGS = np.degrees(np.arctan2(EDGE_NORMALS[:, 1], EDGE_NORMALS[:, 0]))
+QUARTER_TURNS = np.array([90.0, -90.0])
+TIGHT_ROTATIONS = sorted(KINK_SIDE_AND_CORNER)
+ROTATIONS_RELAXED_BY_A_BUMP_ON = {"SC": [0, 100, 260], "CE": [140, 240, 340]}
+ROTATION_SETS = {
+    "3 chord rotations": sorted(CHORD_MULTIPLIERS),
+    "4 leg rotations": sorted(LEG_MULTIPLIERS),
+    "6 leg rotations": sorted(tight for tight, (side, corner) in KINK_SIDE_AND_CORNER.items() if corner),
+}
+ALL_ROTATIONS = "all rotations"
+APEX_AND_BUMP_BEATING = {"4 leg rotations": (58.0, 0.025), "6 leg rotations": (59.8, 0.01)}
+TOLERANCE = 1e-9
+BUMP_DEPTHS = (0.01, 0.05)
+HOOK_REACHES = (0.01, 0.03)
+HOOK_HEADINGS = range(0, 360, 5)
+GRID_STEP = 0.002
+GRID_SLACK = 1e-4
+SEARCH_RADIUS = 0.05
+DESCENT_COUNT = 12
+DESCENT_ROUNDS = 3000
+START_JITTER = 1e-3
+FIRST_STEP = 2e-3
+STEP_GROWTH = 1.3
+STEP_DECAY = 0.98
+SMALLEST_STEP = 1e-7
+RANDOM_SEED = 11
+
+
+def scales(points, rotations):
+    radians = np.radians(rotations)
+    cosine, sine = np.cos(radians)[:, None], np.sin(radians)[:, None]
+    across = cosine * EDGE_NORMALS[:, 0] + sine * EDGE_NORMALS[:, 1]
+    along = -sine * EDGE_NORMALS[:, 0] + cosine * EDGE_NORMALS[:, 1]
+    supports = (across[:, :, None] * points[:, 0] + along[:, :, None] * points[:, 1]).max(axis=2)
+    return supports @ EDGE_LENGTHS / TWICE_FOREST_AREA
+
+
+def support_change_rotations(points):
+    # Between two rotations where a support changes vertex, the scale is a positive sinusoid, hence
+    # concave: its minimum over an interval is reached at such a rotation or at an end of the interval.
+    first, second = np.triu_indices(len(points), k=1)
+    gaps = points[first] - points[second]
+    gap_headings = np.degrees(np.arctan2(gaps[:, 1], gaps[:, 0]))
+    return (EDGE_NORMAL_HEADINGS[None, :, None] - gap_headings[:, None, None] + QUARTER_TURNS).ravel()
+
+
+def kink_value(points, tight):
+    offsets = (support_change_rotations(points) - tight + 180.0) % 360.0 - 180.0
+    inside = offsets[np.abs(offsets) <= WINDOW_DEGREES]
+    candidates = tight + np.concatenate([inside, [-WINDOW_DEGREES, WINDOW_DEGREES]])
+    return float(scales(points, candidates).min())
+
+
+def path_length(points):
+    return float(np.linalg.norm(np.diff(points, axis=0), axis=1).sum())
+
+
+def ratio(points, tights):
+    return path_length(points) / min(kink_value(points, tight) for tight in tights)
+
+
+def ratio_over_all_rotations(points):
+    return path_length(points) / float(scales(points, support_change_rotations(points)).min())
+
+
+OBJECTIVES = {
+    **{name: functools.partial(ratio, tights=tights) for name, tights in ROTATION_SETS.items()},
+    ALL_ROTATIONS: ratio_over_all_rotations,
+}
+
+
+def unit(heading):
+    return np.array([math.cos(math.radians(heading)), math.sin(math.radians(heading))])
+
+
+def bumped_v(apex, depth_on_sc, depth_on_ce):
+    toward_start, toward_end = AXIS_HEADING + apex / 2, AXIS_HEADING - apex / 2
+    start, end = CORNER + unit(toward_start), CORNER + unit(toward_end)
+    bump_on_sc = (start + CORNER) / 2 + depth_on_sc * unit(toward_start + 90)
+    bump_on_ce = (CORNER + end) / 2 + depth_on_ce * unit(toward_end - 90)
+    return np.array([start, bump_on_sc, CORNER, bump_on_ce, end])
+
+
+def with_one_hook(reach, heading):
+    return np.array([START + reach * unit(heading), *GIBBS_PATH])
+
+
+def with_two_hooks(reach, heading):
+    return np.array([*with_one_hook(reach, heading), END + reach * unit(2 * AXIS_HEADING - heading)])
+
+
+def gibbs_template():
+    def thirds(first, second):
+        return [first + (second - first) * fraction for fraction in (1 / 3, 2 / 3)]
+
+    return np.array([START, START, *thirds(START, CORNER), CORNER, CORNER, *thirds(CORNER, END), END, END])
+
+
+def kink_excesses(points):
+    return {tight: kink_value(points, tight) - 1 for tight in TIGHT_ROTATIONS}
+
+
+def check_bumps():
+    assert max(abs(excess) for excess in kink_excesses(GIBBS_PATH).values()) < TOLERANCE
+    never_relaxed = set(TIGHT_ROTATIONS)
+    for depth in BUMP_DEPTHS:
+        for side, bumped in (("SC", bumped_v(GIBBS_APEX, depth, 0.0)), ("CE", bumped_v(GIBBS_APEX, 0.0, depth))):
+            excesses = kink_excesses(bumped)
+            relaxed = [tight for tight, excess in excesses.items() if excess > TOLERANCE]
+            assert relaxed == ROTATIONS_RELAXED_BY_A_BUMP_ON[side], (side, excesses)
+            assert all(abs(excess) < TOLERANCE for tight, excess in excesses.items() if tight not in relaxed), excesses
+            never_relaxed -= set(relaxed)
+            smallest_relief = min(excesses[tight] for tight in relaxed)
+            print(
+                f"bump of {depth} on {side}: length {path_length(bumped) - GIBBS_LENGTH:+.5f},"
+                f" kink values {smallest_relief:+.6f} at {relaxed}, unchanged elsewhere"
+            )
+    assert sorted(never_relaxed) == ROTATION_SETS["3 chord rotations"], never_relaxed
+
+
+def check_exact_minima(points):
+    window = np.arange(-WINDOW_DEGREES, WINDOW_DEGREES + GRID_STEP / 2, GRID_STEP)
+    for tight in TIGHT_ROTATIONS:
+        on_grid = float(scales(points, tight + window).min())
+        assert -TOLERANCE < on_grid - kink_value(points, tight) < GRID_SLACK, tight
+
+
+def check_bumped_v_paths():
+    for name, (apex, depth) in APEX_AND_BUMP_BEATING.items():
+        points = bumped_v(apex, depth, depth)
+        check_exact_minima(points)
+        ratios = {other: objective(points) for other, objective in OBJECTIVES.items()}
+        assert ratios[name] < GIBBS_LENGTH - TOLERANCE, ratios
+        assert min(ratios["3 chord rotations"], ratios[ALL_ROTATIONS]) > GIBBS_LENGTH, ratios
+        print(
+            f"V of {apex} deg with a bump of {depth} on each side: ratio {ratios[name]:.6f} with the {name},"
+            f" {ratios[ALL_ROTATIONS]:.6f} with all rotations"
+        )
+
+
+def smallest_excess(objective, hooked, reach):
+    return min(objective(hooked(reach, heading)) for heading in HOOK_HEADINGS) - GIBBS_LENGTH
+
+
+def check_hooks():
+    for reach in HOOK_REACHES:
+        for name, objective in OBJECTIVES.items():
+            one_hook = smallest_excess(objective, with_one_hook, reach)
+            two_hooks = smallest_excess(objective, with_two_hooks, reach)
+            assert one_hook > TOLERANCE and two_hooks > -TOLERANCE, (reach, name, one_hook, two_hooks)
+            print(f"hooks of {reach}, {name}: ratio - 2 at least {one_hook:+.5f} with one, {two_hooks:+.5f} with two")
+
+
+def within_radius(base, points):
+    offsets = points - base
+    norms = np.linalg.norm(offsets, axis=1, keepdims=True)
+    return base + offsets * np.minimum(1.0, SEARCH_RADIUS / np.maximum(norms, SMALLEST_STEP))
+
+
+def descend(objective, base, generator):
+    best_points = base + START_JITTER * generator.normal(size=base.shape)
+    best_ratio, step = objective(best_points), FIRST_STEP
+    for round_index in range(DESCENT_ROUNDS):
+        candidate = within_radius(base, best_points + step * generator.normal(size=base.shape))
+        candidate_ratio = objective(candidate)
+        if candidate_ratio < best_ratio:
+            best_points, best_ratio, step = candidate, candidate_ratio, step * STEP_GROWTH
+        else:
+            step = max(step * STEP_DECAY, SMALLEST_STEP)
+    return best_ratio
+
+
+def check_descents():
+    base = gibbs_template()
+    for name, objective in OBJECTIVES.items():
+        generator = np.random.default_rng(RANDOM_SEED)
+        best_ratio = min(descend(objective, base, generator) for descent in range(DESCENT_COUNT))
+        assert (best_ratio < GIBBS_LENGTH - TOLERANCE) == (name in APEX_AND_BUMP_BEATING), (name, best_ratio)
+        print(f"{DESCENT_COUNT} descents on {len(base)}-vertex paths, {name}: best ratio {best_ratio:.6f}")
+
+
+def main():
+    check_bumps()
+    check_bumped_v_paths()
+    check_hooks()
+    check_descents()
+
+
+if __name__ == "__main__":
+    main()
