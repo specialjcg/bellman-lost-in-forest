@@ -10,10 +10,17 @@ Checks, in floating point:
    base positions of the path sides, or with y = 2/3, 2/3, 1/3, 1/3 on four leg positions only, or
    on the three positions where the chord ES lies along an edge of the forest (20, 120, 220 deg);
 3. sharpness: every first-order move keeping the 6 leg kink values >= 1 lengthens the path, and so
-   does every move keeping the 3 chord kink values >= 1.
+   does every move keeping the 3 chord kink values >= 1;
+4. chord rotations, on every triangle shape of a grid, with the chord laid along an edge of the
+   forest: the scale is the closed form plus an overflow that vanishes iff both chord angles lie in
+   [20, 80] deg; the chord multipliers turn the three closed forms into
+   |SC| cos(S - 60 deg) + |CE| cos(E - 60 deg); hence length >= sum_i y_i scale_i, and the three
+   chord inequalities force length >= 2, with equality at Gibbs' shape only;
+5. case split of the second proof: 2 sin(30 deg - s/2) < p(s) for 0 < s <= 60 deg.
 
 Needs numpy. Usage: python3 scripts/local_certificate.py
 """
+import collections
 import itertools
 import math
 
@@ -52,6 +59,17 @@ SAMPLE_COUNT = 200
 SAMPLE_RADIUS = 0.02
 RANDOM_SEED = 7
 EXPECTED_GROWTH = 0.25
+BASE_DEGREES = round(math.degrees(BASE_ANGLE))
+HALF_TURN_DEGREES = 180
+APEX_DEGREES = HALF_TURN_DEGREES - 2 * BASE_DEGREES
+GIBBS_DEGREES = 60
+GIBBS_SHAPE = (GIBBS_DEGREES, GIBBS_DEGREES)
+GIBBS_LENGTH = 2.0
+SHAPE_STEP_DEGREES = 1
+CASE_SPLIT_SAMPLES = 6000
+EXACT_TOLERANCE = 1e-12
+
+ChordShape = collections.namedtuple("ChordShape", "chord_degrees side_lengths forms scales")
 
 
 def scale(points, degrees):
@@ -115,6 +133,108 @@ def slowest_growth(constraints, length_gradient):
     return min(growths)
 
 
+def path_on_gibbs_chord(chord_degrees):
+    start_angle, end_angle = (math.radians(degrees) for degrees in chord_degrees)
+    first_side = math.sin(end_angle) / math.sin(start_angle + end_angle)
+    heading = math.radians(GIBBS_DEGREES) - start_angle
+    corner = first_side * np.array([math.cos(heading), math.sin(heading)])
+    return np.array([GIBBS_PATH[0], corner, GIBBS_PATH[2]])
+
+
+def chord_shape(chord_degrees):
+    points = path_on_gibbs_chord(chord_degrees)
+    side_lengths = [float(np.linalg.norm(points[index + 1] - points[index])) for index in range(len(points) - 1)]
+    forms = {tight: closed_form(points, *KINK_SIDE_AND_CORNER[tight]) for tight in CHORD_MULTIPLIERS}
+    scales = {tight: scale(points, tight) for tight in CHORD_MULTIPLIERS}
+    return ChordShape(chord_degrees, side_lengths, forms, scales)
+
+
+def chord_shapes():
+    grid = range(SHAPE_STEP_DEGREES, HALF_TURN_DEGREES, SHAPE_STEP_DEGREES)
+    shapes = itertools.product(grid, grid)
+    return [chord_shape(chord_degrees) for chord_degrees in shapes if sum(chord_degrees) < HALF_TURN_DEGREES]
+
+
+def overflow(side_length, degrees):
+    return side_length * max(math.sin(math.radians(degrees)), 0.0)
+
+
+def chord_overflows(shape):
+    sides_and_angles = list(zip(shape.side_lengths, shape.chord_degrees))
+    start_wide, end_wide = (overflow(length, degrees - BASE_DEGREES) for length, degrees in sides_and_angles)
+    start_narrow, end_narrow = (overflow(length, APEX_DEGREES - degrees) for length, degrees in sides_and_angles)
+    base_weight, leg_weight = EDGE_LENGTHS[:2] / TWICE_FOREST_AREA
+    return {
+        20: base_weight * start_wide + leg_weight * end_narrow,
+        120: leg_weight * (start_wide + end_wide),
+        220: base_weight * end_wide + leg_weight * start_narrow,
+    }
+
+
+def chord_weighted(values):
+    return sum(weight * values[tight] for tight, weight in CHORD_MULTIPLIERS.items())
+
+
+def scale_gap(shape):
+    overflows = chord_overflows(shape)
+    return max(abs(shape.scales[tight] - shape.forms[tight] - overflows[tight]) for tight in CHORD_MULTIPLIERS)
+
+
+def identity_gap(shape):
+    projected_length = sum(
+        length * math.cos(math.radians(degrees - GIBBS_DEGREES))
+        for length, degrees in zip(shape.side_lengths, shape.chord_degrees)
+    )
+    return abs(chord_weighted(shape.forms) - projected_length)
+
+
+def length_slack(shape):
+    return sum(shape.side_lengths) - chord_weighted(shape.scales)
+
+
+def length_under_chord_inequalities(shape):
+    smallest_form = min(shape.forms.values())
+    return sum(shape.side_lengths) / smallest_form if smallest_form > 0 else math.inf
+
+
+def chord_formula_gaps(shapes):
+    worst_scale_gap = max(map(scale_gap, shapes))
+    assert worst_scale_gap < EXACT_TOLERANCE, worst_scale_gap
+    worst_identity_gap = max(map(identity_gap, shapes))
+    assert worst_identity_gap < EXACT_TOLERANCE, worst_identity_gap
+    return worst_scale_gap, worst_identity_gap
+
+
+def chord_length_margins(shapes):
+    gibbs = next(shape for shape in shapes if shape.chord_degrees == GIBBS_SHAPE)
+    assert abs(length_slack(gibbs)) < EXACT_TOLERANCE, length_slack(gibbs)
+    gibbs_length = length_under_chord_inequalities(gibbs)
+    assert abs(gibbs_length - GIBBS_LENGTH) < EXACT_TOLERANCE, gibbs_length
+    others = [shape for shape in shapes if shape.chord_degrees != GIBBS_SHAPE]
+    smallest_slack = min(map(length_slack, others))
+    assert smallest_slack > 0, smallest_slack
+    shortest_elsewhere = min(map(length_under_chord_inequalities, others))
+    assert shortest_elsewhere > GIBBS_LENGTH, shortest_elsewhere
+    return smallest_slack, shortest_elsewhere
+
+
+def smallest_case_split_margin():
+    half_deficits = np.radians(np.arange(1, CASE_SPLIT_SAMPLES + 1) * GIBBS_DEGREES / CASE_SPLIT_SAMPLES) / 2
+    tilts = APEX_HALF_ANGLE - half_deficits
+    linear_coefficients = math.cos(APEX_HALF_ANGLE) * np.cos(tilts)
+    chord_thresholds = 2 * np.sin(math.radians(GIBBS_DEGREES) / 2 - half_deficits)
+    corner_thresholds = (linear_coefficients + np.sqrt(linear_coefficients**2 + 4 * np.sin(tilts) ** 2)) / 2
+    quadratics = chord_thresholds**2 - linear_coefficients * chord_thresholds - np.sin(tilts) ** 2
+    sine_weight = 5 - 2 * math.sin(APEX_HALF_ANGLE)
+    cosine_weight = 3 * math.sqrt(3) - 2 * math.cos(APEX_HALF_ANGLE)
+    factored = np.sin(half_deficits) * (sine_weight * np.sin(half_deficits) - cosine_weight * np.cos(half_deficits)) / 2
+    worst_factoring_gap = float(np.abs(quadratics - factored).max())
+    assert worst_factoring_gap < EXACT_TOLERANCE, worst_factoring_gap
+    margins = corner_thresholds - chord_thresholds
+    assert (margins > 0).all(), margins.min()
+    return float(margins.min())
+
+
 def main():
     generator = np.random.default_rng(RANDOM_SEED)
     worst_gap = 0.0
@@ -139,12 +259,26 @@ def main():
     chord_growth = slowest_growth(jacobian[chord_rows], length_gradient)
     assert chord_growth > EXPECTED_GROWTH, chord_growth
 
+    shapes = chord_shapes()
+    worst_scale_gap, worst_identity_gap = chord_formula_gaps(shapes)
+    smallest_slack, shortest_elsewhere = chord_length_margins(shapes)
+    case_split_margin = smallest_case_split_margin()
+
     print(f"closed forms: largest gap {worst_gap:.1e} over {SAMPLE_COUNT} triangles")
     print(f"multipliers on base positions {BASE_MULTIPLIERS} and on leg positions {LEG_MULTIPLIERS}: checked")
     chord_weights = {tight: round(weight, 4) for tight, weight in CHORD_MULTIPLIERS.items()}
     print(f"multipliers on chord positions {chord_weights}: checked")
     print(f"sharpness with the 6 leg positions only: length grows by at least {growth:.4f} per unit move")
     print(f"sharpness with the 3 chord positions only: length grows by at least {chord_growth:.4f} per unit move")
+    print(
+        f"chord rotations on {len(shapes)} triangle shapes: scale = closed form + overflow within"
+        f" {worst_scale_gap:.1e}; weighted closed forms = projected length within {worst_identity_gap:.1e}"
+    )
+    print(
+        f"chord rotations: length - weighted scales >= {smallest_slack:.1e} away from Gibbs' shape; the three chord"
+        f" inequalities force length {GIBBS_LENGTH:g} at Gibbs, at least {shortest_elsewhere:.4f} elsewhere"
+    )
+    print(f"second proof: p(s) - 2 sin(30 deg - s/2) >= {case_split_margin:.1e} for 0 < s <= 60 deg")
 
 
 if __name__ == "__main__":

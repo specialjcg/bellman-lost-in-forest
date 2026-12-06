@@ -53,7 +53,10 @@ non prouvé.
 Chemins à deux segments ([docs/theoreme-local.md](docs/theoreme-local.md), `scripts/local_certificate.py`) : les 9
 valeurs de coin ont une forme close ; 4 rotations (20°, 220°, 260°, 340°, poids 2/3, 2/3, 1/3, 1/3) forcent la
 longueur 2, sans les positions « sur la base » ; minimum pointu (croissance ≥ 0,2558). Esquisse de preuve par
-Jensen.
+Jensen. Les 3 rotations où la corde longe un bord (20°, 120°, 220°) suffisent aussi, pour tout chemin à deux
+segments et sans voisinage : leurs multiplicateurs changent les trois formes closes en
+a·cos(Ŝ − 60°) + b·cos(Ê − 60°), d'où longueur ≥ Σ y_i λ_i ≥ 2 (preuve à la main, contrôlée sur une grille de 1°,
+pas en Lean).
 
 Chemins à plusieurs sommets (`scripts/multi_vertex_test.py`, numérique) : une bosse sur un côté du chemin relâche
 les 3 rotations où ce côté longe un bord de la forêt. Les 4 rotations ci-dessus ne certifient donc que les chemins
@@ -78,7 +81,8 @@ Gibbs : ouvert.
 - `crates/bellman-cli` : commandes ci-dessous.
 - `lean/` : énoncé formel, arbres de preuve générés (`scripts/gen_rotation_tree.py`).
 - `scripts/grid_ceiling.py` : plafond d'une grille de rotations, vérifié contre sa forme close.
-- `scripts/local_certificate.py` : analyse locale des chemins à deux segments (formes closes, multiplicateurs).
+- `scripts/local_certificate.py` : analyse locale des chemins à deux segments (formes closes, multiplicateurs,
+  trois rotations de la corde).
 - `scripts/multi_vertex_test.py` : test des certificats locaux sur des chemins à plusieurs sommets (bosses,
   crochets, descentes).
 
