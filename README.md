@@ -28,8 +28,20 @@ pour git (5 734 fichiers) et pour le build courant.
 Ouvert : `gibbs_conjecture : bellmanConstant = 2`.
 
 Bornes exactes des grilles de rotations (flottant) : 40° → 1,78332, 30° → 1,88205, 20° → 1,96962 = 2 cos 10°,
-10° → ≥ 1,97595. Une famille finie de rotations ne semble pas pouvoir atteindre 2 : la conjecture demandera un
-argument local autour du chemin de Gibbs.
+10° → entre 1,97595 (atteint) et 1,97714 (plafond).
+
+Plafond d'une grille de pas g (g divise 20°) : `2 cos 10° / cos(10° − g/2)`, soit 20° → 1,96962, 10° → 1,97714,
+5° → 1,98661, 2° → 1,99417, 1° → 1,99700 (`python3 scripts/grid_ceiling.py`, flottant). Témoin : le chemin de
+Gibbs réduit du facteur `cos 10° / cos(10° − g/2)` et tourné de g/2 sort encore à toutes les rotations de la
+grille. Entre ses rotations serrées 0° et 20°, son rapport `Σ_e ℓ_e h(R₋θ n_e) / (2·aire)` vaut
+`cos(θ − 10°) / cos 10°`, au plus 1,0154 : une copie à peine réduite passe entre les rotations testées.
+
+- Aucune famille finie de rotations n'atteint 2 : tourner le chemin de Gibbs pour qu'aucune rotation de la famille
+  ne tombe sur ses 9 rotations serrées, puis le réduire.
+- Écart à 2 linéaire en g (≈ g · tan 10°) : hors de portée de l'arbre de preuve.
+- Raffiner autour des 9 rotations serrées ne change rien tant que l'orientation du chemin reste libre.
+- `grid10_bound` est à 0,0021 du plafond de sa grille : inutile de pousser la grille 10°.
+- La conjecture demandera un argument local autour du chemin de Gibbs, avec la rotation traitée en continu.
 
 Analyse locale (numérique, `gibbs-local`) : le chemin de Gibbs est critique au premier ordre, avec des
 multiplicateurs sur ses 9 rotations serrées (0°, 20°, 100°, 120°, 140°, 220°, 240°, 260°, 340°). Aucune
@@ -53,6 +65,7 @@ non prouvé.
   analyse locale.
 - `crates/bellman-cli` : commandes ci-dessous.
 - `lean/` : énoncé formel, arbres de preuve générés (`scripts/gen_rotation_tree.py`).
+- `scripts/grid_ceiling.py` : plafond d'une grille de rotations, vérifié contre sa forme close.
 
 ```bash
 cargo run --release -p bellman-cli -- atom-bound --bitonic --symmetric --atoms-step 20
