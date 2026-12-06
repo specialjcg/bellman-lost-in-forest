@@ -55,8 +55,8 @@ valeurs de coin ont une forme close ; 4 rotations (20°, 220°, 260°, 340°, po
 longueur 2, sans les positions « sur la base » ; minimum pointu (croissance ≥ 0,2558). Esquisse de preuve par
 Jensen. Les 3 rotations où la corde longe un bord (20°, 120°, 220°) suffisent aussi, pour tout chemin à deux
 segments et sans voisinage : leurs multiplicateurs changent les trois formes closes en
-a·cos(Ŝ − 60°) + b·cos(Ê − 60°), d'où longueur ≥ Σ y_i λ_i ≥ 2 (preuve à la main, contrôlée sur une grille de 1°,
-pas en Lean).
+a·cos(Ŝ − 60°) + b·cos(Ê − 60°), d'où longueur ≥ Σ y_i λ_i, donc ≥ 2 pour un chemin qui sort (preuve à la main,
+contrôlée sur une grille de 1°, pas en Lean).
 
 Chemins à plusieurs sommets (`scripts/multi_vertex_test.py`, numérique) : une bosse sur un côté du chemin relâche
 les 3 rotations où ce côté longe un bord de la forêt. Les 4 rotations ci-dessus ne certifient donc que les chemins
@@ -65,10 +65,11 @@ Seules résistent au test les 3 rotations où la corde joignant les deux bouts d
 220°, poids 0,9076, 0,1848, 0,9076) : aucun chemin à 10 sommets trouvé sous 2.
 
 Courbes proches de Gibbs ([docs/theoreme-local.md](docs/theoreme-local.md)) : ces 3 rotations, prises sur la corde
-de la courbe, ne font intervenir que 5 valeurs d'appui, et une sommation par parties donne longueur ≥ Σ y_i λ_i ≥ 2
-dès que la courbe rencontre ses contacts dans l'ordre S, C, E. Cet ordre est forcé à distance de Fréchet ≤ 0,05
-d'un chemin de Gibbs : c'est la moitié locale de la conjecture, prouvée à la main, à relire, contrôlée par
-descentes, pas en Lean. Reste la zone lointaine.
+de la courbe, ne font intervenir que 5 valeurs d'appui, et une sommation par parties donne longueur ≥ Σ y_i λ_i
+dès que la courbe rencontre ses contacts dans l'ordre S, C, E, donc longueur ≥ 2 si elle sort. Cet ordre est forcé
+à distance de Fréchet ≤ 0,05 d'un chemin de Gibbs : c'est la moitié locale de la conjecture, prouvée à la main,
+contrôlée par descentes, pas en Lean. Seconde lecture faite, aucune erreur trouvée ; pas de relecture par un
+mathématicien. Reste la zone lointaine.
 
 ## Méthode
 

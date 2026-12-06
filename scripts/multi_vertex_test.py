@@ -41,6 +41,7 @@ from local_certificate import (
     CHORD_MULTIPLIERS,
     EDGE_LENGTHS,
     EDGE_NORMALS,
+    EXACT_TOLERANCE,
     GIBBS_PATH,
     HALF_TURN_DEGREES,
     KINK_SIDE_AND_CORNER,
@@ -159,21 +160,29 @@ def clockwise_hull_edges(points):
     return list(zip(corners[1:] + corners[:1], corners))
 
 
-def support_vertex(points, heading):
-    return int(np.argmax(points @ unit(heading)))
+def support_vertices(points, heading):
+    heights = points @ unit(heading)
+    return np.flatnonzero(heights >= heights.max() - EXACT_TOLERANCE)
+
+
+def vertices_at(points, vertex):
+    return np.flatnonzero(np.linalg.norm(points - points[vertex], axis=1) <= EXACT_TOLERANCE)
 
 
 def contact_groups(points, chord_ends, axis):
     start, end = chord_ends
     return [
-        (start, support_vertex(points, axis + BASE_CORNER_TURN)),
-        (support_vertex(points, axis + APEX_TURN), support_vertex(points, axis - APEX_TURN)),
-        (end, support_vertex(points, axis - BASE_CORNER_TURN)),
+        (vertices_at(points, start), support_vertices(points, axis + BASE_CORNER_TURN)),
+        (support_vertices(points, axis + APEX_TURN), support_vertices(points, axis - APEX_TURN)),
+        (vertices_at(points, end), support_vertices(points, axis - BASE_CORNER_TURN)),
     ]
 
 
 def in_path_order(groups):
-    return all(max(earlier) <= min(later) for earlier, later in zip(groups, groups[1:]))
+    first, middle, last = groups
+    earliest = max(candidates.min() for candidates in first)
+    latest = min(candidates.max() for candidates in last)
+    return all(((candidates >= earliest) & (candidates <= latest)).any() for candidates in middle)
 
 
 def admissible_chord_axes(points):
@@ -347,6 +356,9 @@ def check_chord_certificate():
     assert max(norms) < 1 + TOLERANCE, max(norms)
     assert len(admissible_chord_axes(GIBBS_PATH)) == 1
     assert abs(chord_certificate_ratio(GIBBS_PATH) - GIBBS_LENGTH) < TOLERANCE
+    # Two vertices tie for the supports under the chord: only the second one comes in the admissible order.
+    corner_met_twice = np.array([CORNER, START, CORNER, END])
+    assert abs(chord_certificate_ratio(corner_met_twice) - path_length(corner_met_twice)) < TOLERANCE
     distinct_norms = sorted({round(float(norm), NORM_DECIMALS) for norm in norms})
     print(f"five supports: weighted chord scales on {SUPPORT_FORMULA_TRIALS} point sets within {worst_gap:.1e}")
     print(f"partial sums of the contact vectors in the admissible orders: norms {distinct_norms}")

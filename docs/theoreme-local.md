@@ -288,15 +288,19 @@ L ≥ y₂₀·λ₂₀ + y₁₂₀·λ₁₂₀ + y₂₂₀·λ₂₂₀. Si 
 ### Près de Gibbs, l'ordre est forcé
 
 Hypothèse : γ est à distance de Fréchet au plus ε = 0,05 d'un chemin de Gibbs Γ. Γ étant paramétré par sa longueur
-b ∈ [0, 2], on parcourt γ et Γ ensemble, sans reculer, à distance ≤ ε : chaque point de γ a un paramètre b,
-croissant le long de γ, avec |γ − Γ(b)| ≤ ε. C'est le voisinage des essais numériques : sommets déplacés d'au plus
-0,05.
+b ∈ [0, 2], on parcourt γ et Γ ensemble, sans reculer, à distance ≤ ε. Cet appariement est une correspondance
+monotone, pas une fonction : un point de γ peut être apparié à tout un intervalle de paramètres b, tous avec
+|γ − Γ(b)| ≤ ε, et si un point de γ vient avant un autre, chacun de ses paramètres est inférieur ou égal à chacun
+de ceux de l'autre. Si la distance de Fréchet, qui est une borne inférieure, n'est pas atteinte, on prend un
+appariement à distance ≤ ε′ pour un ε′ à peine plus grand : l'argument a de la marge jusqu'à 0,072. C'est le
+voisinage des essais numériques : sommets déplacés d'au plus 0,05.
 
 Repère : celui de la corde de Γ, soit S = (0, 0), E = (1, 0), C = (1/2, −√3/2). Pour une direction ψ,
 f(b) = ⟨Γ(b), u_ψ⟩ est linéaire sur chaque côté, de pente cos(ψ + 60°) sur SC et cos(ψ − 60°) sur CE.
 
-1. Lemme. Si γ atteint son appui dans la direction ψ en un point de paramètre b, alors f(b) ≥ max f − 2ε. En
-   effet γ passe à ε du sommet où f est maximale, et son point d'appui est à ε de Γ(b).
+1. Lemme. Si γ atteint son appui dans la direction ψ en un point apparié au paramètre b, alors f(b) ≥ max f − 2ε,
+   et cela pour chacun des paramètres appariés à ce point. En effet γ passe à ε du sommet où f est maximale, et
+   son point d'appui est à ε de Γ(b).
 2. Corde. Pour ψ = 90° + η avec |η| ≤ 6°, f décroît sur SC et croît sur CE, de pentes au moins cos 36° en valeur
    absolue : les appuis de γ sont à b ≤ 0,124 ou à b ≥ 1,876, près de S ou près de E. Si sin η > 2ε, alors
    f(E) = −sin η < −2ε et tous sont près de S ; si sin η < −2ε, tous sont près de E. Or sin 6° ≈ 0,1045 > 2ε.
@@ -308,8 +312,10 @@ f(b) = ⟨Γ(b), u_ψ⟩ est linéaire sur chaque côté, de pente cos(ψ + 60°
    - à 350° + η*, par symétrie : b ≥ 1,586 ;
    - à 290° + η* et à 250° + η*, f est maximale en C, de pentes au moins cos 56° en valeur absolue des deux
      côtés : |b − 1| ≤ 2ε / cos 56° ≈ 0,179.
-4. Les zones [0 ; 0,414], [0,821 ; 1,179] et [1,586 ; 2] sont disjointes et b croît le long de γ : S′ et P₁₉₀
-   viennent avant P₂₅₀ et P₂₉₀, qui viennent avant E′ et P₃₅₀. L'ordre est admissible.
+4. Les zones [0 ; 0,414], [0,821 ; 1,179] et [1,586 ; 2] sont disjointes, et tous les paramètres appariés à un
+   contact sont dans sa zone. L'appariement étant monotone, un contact d'une zone vient strictement avant tout
+   contact d'une zone suivante : S′ et P₁₉₀ viennent avant P₂₅₀ et P₂₉₀, qui viennent avant E′ et P₃₅₀. L'ordre
+   est admissible.
 
 Théorème local. Toute courbe à distance de Fréchet au plus 0,05 d'un chemin de Gibbs vérifie
 L ≥ y₂₀·λ₂₀ + y₁₂₀·λ₁₂₀ + y₂₂₀·λ₂₂₀ pour la corde ci-dessus. Si elle sort à toutes les rotations, L ≥ 2, avec
@@ -321,7 +327,13 @@ C'est la moitié locale de `gibbs_conjecture`. Le rayon 0,05 n'est pas optimal :
 ### Statut
 
 - Prouvé à la main, à relire : la formule à cinq appuis ; les sommes partielles et le théorème de la corde
-  admissible ; l'ordre forcé à distance de Fréchet ≤ 0,05 ; le cas d'égalité. Aucune relecture indépendante.
+  admissible ; l'ordre forcé à distance de Fréchet ≤ 0,05 ; le cas d'égalité.
+- Seconde lecture, 2026-12-06 : formule à cinq appuis, sommes partielles, sommation par parties et ordre forcé
+  refaits à la main ; attaque numérique avec un code séparé, hors script. 40 000 chemins quelconques : aucune
+  violation de L ≥ Σ y_i λ_i sur 24 149 cordes admissibles, 4 735 sur 177 132 cordes non admissibles. 30 000 chemins
+  à rayon 0,05 : toujours une corde admissible, inclinée d'au plus 5,74°, contacts dans les zones prévues.
+  Descentes sur 10, 14 et 15 sommets : rapport certifié ≥ 2,0000001. Aucune erreur trouvée. Le cas d'égalité n'a
+  pas été relu. Pas de relecture par un mathématicien.
 - Vérifié numériquement, en flottant, par `scripts/multi_vertex_test.py` :
   - formule à cinq appuis sur 2 000 nuages de points, à 2·10⁻¹⁵ près ;
   - normes des sommes partielles dans les 8 ordres admissibles : 0,1848, 0,5077, 0,8152, 0,9542 et 1 ;
@@ -371,7 +383,9 @@ cas : rien sous 2 pour les trois rotations de la corde (meilleur rapport 2,00006
 
 ## Ce qui manque
 
-1. Relecture indépendante des deux esquisses, deux segments et courbes : rien n'a été relu par quelqu'un d'autre.
+1. Relecture par un mathématicien des deux esquisses. Courbes : une seconde lecture est faite, voir « Statut ».
+   Deux segments : seuls l'identité et le lemme ont été refaits à la main ; les échelles exactes, φ ≥ 0 et la
+   seconde preuve ne sont contrôlés que numériquement.
 2. Lean. Deux segments : une identité trigonométrique et trois calculs d'appui. Courbes : formule à cinq appuis,
    sommation par parties, puis l'ordre forcé, dont l'argument de connexité pour la corde est le morceau le moins
    mécanique.
@@ -384,5 +398,5 @@ cas : rien sous 2 pour les trois rotations de la corde (meilleur rapport 2,00006
 
 - `python3 scripts/local_certificate.py` (numpy, flottant, environ 3 s) : formes closes, multiplicateurs,
   croissance, trois rotations de la corde.
-- `python3 scripts/multi_vertex_test.py` (numpy, flottant, environ 50 s) : certificat de la corde, bosses,
+- `python3 scripts/multi_vertex_test.py` (numpy, flottant, environ 75 s) : certificat de la corde, bosses,
   contre-exemples, crochets, descentes.
