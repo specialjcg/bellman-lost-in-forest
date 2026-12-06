@@ -50,6 +50,11 @@ jusqu'à 0,1, avec 1 à 4 morceaux par côté, reviennent toutes à 2 à 10⁻¹
 rotation de Gibbs ou de son miroir. Côtés courbés : croissance quadratique. Minimum local strict à rotation près,
 non prouvé.
 
+Chemins à deux segments ([docs/theoreme-local.md](docs/theoreme-local.md), `scripts/local_certificate.py`) : les 9
+valeurs de coin ont une forme close ; 4 rotations (20°, 220°, 260°, 340°, poids 2/3, 2/3, 1/3, 1/3) forcent la
+longueur 2, sans les positions « sur la base » ; minimum pointu (croissance ≥ 0,2558). Esquisse de preuve par
+Jensen. Courbes quelconques proches de Gibbs : ouvert.
+
 ## Méthode
 
 1. Rotation θ fixée : sortir de toutes les translations ⇔ `Σ_e ℓ_e h(R₋θ n_e) ≥ 2·aire`
@@ -66,6 +71,7 @@ non prouvé.
 - `crates/bellman-cli` : commandes ci-dessous.
 - `lean/` : énoncé formel, arbres de preuve générés (`scripts/gen_rotation_tree.py`).
 - `scripts/grid_ceiling.py` : plafond d'une grille de rotations, vérifié contre sa forme close.
+- `scripts/local_certificate.py` : analyse locale des chemins à deux segments (formes closes, multiplicateurs).
 
 ```bash
 cargo run --release -p bellman-cli -- atom-bound --bitonic --symmetric --atoms-step 20
