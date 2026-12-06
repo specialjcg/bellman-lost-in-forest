@@ -47,8 +47,8 @@ Analyse locale (numérique, `gibbs-local`) : le chemin de Gibbs est critique au 
 multiplicateurs sur ses 9 rotations serrées (0°, 20°, 100°, 120°, 140°, 220°, 240°, 260°, 340°). Aucune
 perturbation échantillonnée ne le raccourcit, et 2 400 descentes à région de confiance parties de perturbations
 jusqu'à 0,1, avec 1 à 4 morceaux par côté, reviennent toutes à 2 à 10⁻¹² près. Côtés droits : retour sur une
-rotation de Gibbs ou de son miroir. Côtés courbés : croissance quadratique. Minimum local strict à rotation près,
-non prouvé.
+rotation de Gibbs ou de son miroir. Côtés courbés : croissance quadratique. Minimum local strict à rotation près :
+preuve à la main plus bas, pas en Lean.
 
 Chemins à deux segments ([docs/theoreme-local.md](docs/theoreme-local.md), `scripts/local_certificate.py`) : les 9
 valeurs de coin ont une forme close ; 4 rotations (20°, 220°, 260°, 340°, poids 2/3, 2/3, 1/3, 1/3) forcent la
@@ -62,8 +62,13 @@ Chemins à plusieurs sommets (`scripts/multi_vertex_test.py`, numérique) : une 
 les 3 rotations où ce côté longe un bord de la forêt. Les 4 rotations ci-dessus ne certifient donc que les chemins
 à deux segments : un V de 58° avec une bosse de 0,025 sur chaque côté sort autour d'elles avec une longueur 1,9974.
 Seules résistent au test les 3 rotations où la corde joignant les deux bouts du chemin longe un bord (20°, 120°,
-220°, poids 0,9076, 0,1848, 0,9076) : aucun chemin à 10 sommets trouvé sous 2. Courbes quelconques proches de
-Gibbs : ouvert.
+220°, poids 0,9076, 0,1848, 0,9076) : aucun chemin à 10 sommets trouvé sous 2.
+
+Courbes proches de Gibbs ([docs/theoreme-local.md](docs/theoreme-local.md)) : ces 3 rotations, prises sur la corde
+de la courbe, ne font intervenir que 5 valeurs d'appui, et une sommation par parties donne longueur ≥ Σ y_i λ_i ≥ 2
+dès que la courbe rencontre ses contacts dans l'ordre S, C, E. Cet ordre est forcé à distance de Fréchet ≤ 0,05
+d'un chemin de Gibbs : c'est la moitié locale de la conjecture, prouvée à la main, à relire, contrôlée par
+descentes, pas en Lean. Reste la zone lointaine.
 
 ## Méthode
 
@@ -83,8 +88,8 @@ Gibbs : ouvert.
 - `scripts/grid_ceiling.py` : plafond d'une grille de rotations, vérifié contre sa forme close.
 - `scripts/local_certificate.py` : analyse locale des chemins à deux segments (formes closes, multiplicateurs,
   trois rotations de la corde).
-- `scripts/multi_vertex_test.py` : test des certificats locaux sur des chemins à plusieurs sommets (bosses,
-  crochets, descentes).
+- `scripts/multi_vertex_test.py` : test des certificats locaux sur des chemins à plusieurs sommets (certificat de
+  la corde, bosses, crochets, descentes).
 
 ```bash
 cargo run --release -p bellman-cli -- atom-bound --bitonic --symmetric --atoms-step 20

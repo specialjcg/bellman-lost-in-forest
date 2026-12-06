@@ -1,7 +1,7 @@
 # Théorème local autour du chemin de Gibbs
 
-2026-12-06 · en cours · chemins à deux segments : preuve à la main pour les trois rotations de la corde, contrôlée
-numériquement, à relire ; chemins à plusieurs sommets : test numérique et piste ; courbes quelconques : ouvert
+2026-12-06 · en cours · chemins à deux segments, puis courbes à distance de Fréchet ≤ 0,05 de Gibbs : preuve à la
+main par les trois rotations de la corde, contrôlée numériquement, à relire ; Lean et zone lointaine : ouverts
 
 But : montrer qu'aucun chemin proche du chemin de Gibbs et plus court que 2 ne sort de la forêt à toutes les
 rotations. C'est la moitié « locale » de `gibbs_conjecture` ; l'autre moitié, les chemins loin de Gibbs, relèverait
@@ -173,8 +173,8 @@ Le résultat tient encore, par les échelles exactes :
     a + b − Σ y_i λ_i = a·φ(Ŝ − 60°) + b·φ(Ê − 60°),
     φ(x) = 1 − cos x − κ·sin₊(x − 20°) − μ·sin₊(−40° − x),
 
-avec κ = 2t·y₂₀ + y₁₂₀ / cos 10° = tan 10°·(1 + √3·cos 10°) / cos 20° ≈ 0,5077 et μ = y₂₀ / cos 10° =
-√3 / (2 cos 20°) ≈ 0,9216. φ ≥ 0 sur [−60°, 120°], nul en 0 seulement :
+avec κ = 2t·y₂₀ + y₁₂₀ / cos 10° = 1 / (2 cos 10°) ≈ 0,5077 et μ = y₂₀ / cos 10° = √3 / (2 cos 20°) ≈ 0,9216.
+φ ≥ 0 sur [−60°, 120°], nul en 0 seulement :
 
 - −40° ≤ x ≤ 20° : φ(x) = 1 − cos x ;
 - x > 20° : φ(x) = 1 − [(1 − κ·sin 20°)·cos x + κ·cos 20°·sin x] ≥ 1 − √(1 − 2κ·sin 20° + κ²) ≈ 0,046, positif
@@ -219,7 +219,121 @@ prouver. Elle tient sur tout l'intervalle.
   a + b − Σ y_i λ_i ≥ 1,5·10⁻⁴ hors de Gibbs ; plus court chemin vérifiant les trois inégalités : 2 en Gibbs,
   2,0065 au plus près ailleurs. Sur 6 000 valeurs de s entre 0,01° et 60° : p(s) − 2 sin(30° − s/2) ≥ 1,4·10⁻⁴,
   et Q(q) égal à sa forme factorisée à 10⁻¹² près.
-- Pas fait : Lean ; chemins à plus de deux segments et courbes quelconques, voir « Ce qui manque ».
+- Pas fait : Lean. Au-delà de deux segments : section suivante.
+
+## Courbes proches de Gibbs : esquisse de preuve
+
+Même certificat pour une courbe γ quelconque, de longueur L. h(ψ) est sa valeur d'appui dans la direction ψ.
+
+- Corde de γ : une droite d'appui qui touche γ en deux points S′ et E′.
+- Repère de la corde : S′E′ à 0°, normale sortante à 90°, donc γ sous la corde.
+- Rotations de la corde : les trois qui la posent le long d'un bord de la forêt, γ du côté de la forêt. λ₂₀, λ₁₂₀
+  et λ₂₂₀ sont les échelles de γ à ces rotations, nommées d'après celles de Gibbs.
+
+### Cinq valeurs d'appui
+
+À chaque rotation de la corde, un bord porte la corde et les normales des deux autres font 100° ou 160° avec la
+sienne : ce sont les angles extérieurs de la forêt. Dans le repère de la corde, avec t = tan 10° :
+
+    λ₂₀  = 2t·h(190°) + [h(90°) + h(290°)] / cos 10°
+    λ₁₂₀ = 2t·h(90°)  + [h(190°) + h(350°)] / cos 10°
+    λ₂₂₀ = 2t·h(350°) + [h(90°) + h(250°)] / cos 10°
+
+Neuf appuis, cinq directions :
+
+    y₂₀·λ₂₀ + y₁₂₀·λ₁₂₀ + y₂₂₀·λ₂₂₀ = τ·h(90°) + κ·[h(190°) + h(350°)] + μ·[h(250°) + h(290°)],
+
+avec τ = √3 + tan 10° ≈ 1,908, et κ = 1 / (2 cos 10°), μ = √3 / (2 cos 20°) comme dans « Hors du domaine ». Vrai
+pour tout ensemble de points et tout repère : la corde ne sert qu'à l'étape suivante.
+
+### Sommation par parties
+
+Six contacts sur γ : S′ et E′, qui se partagent par moitié l'appui à 90°, et un point d'appui P₁₉₀, P₃₅₀, P₂₅₀,
+P₂₉₀ dans chacune des quatre autres directions. La somme ci-dessus vaut Σ ⟨p_j, v_j⟩, avec les vecteurs
+
+    S′ et E′ : (0, τ/2)       P₁₉₀ : (−1/2, −t/2)                  P₃₅₀ : (1/2, −t/2)
+                              P₂₅₀ : (−(√3/2)·tan 20°, −√3/2)      P₂₉₀ : ((√3/2)·tan 20°, −√3/2)
+
+de somme nulle. En rangeant les contacts dans l'ordre où γ les rencontre, et avec V_j = v₁ + … + v_j :
+
+    Σ y_i λ_i = Σ ⟨p_j, v_j⟩ = − Σ ⟨p_{j+1} − p_j, V_j⟩ ≤ max ‖V_j‖ · Σ |p_{j+1} − p_j| ≤ max ‖V_j‖ · L.
+
+Ordre admissible : S′ et P₁₉₀, puis P₂₅₀ et P₂₉₀, puis E′ et P₃₅₀, libre dans chaque paire ; ou l'ordre inverse.
+Sommes partielles dans un ordre admissible :
+
+| contacts déjà rencontrés | somme partielle | norme |
+|---|---|---|
+| S′ | (0, τ/2) | (√3 + tan 10°)/2 ≈ 0,954 |
+| P₁₉₀ | (−1/2, −t/2) | 1 / (2 cos 10°) ≈ 0,508 |
+| S′, P₁₉₀ | (−1/2, √3/2) | 1 |
+| S′, P₁₉₀, P₂₉₀ | (−y₁₂₀, 0) | 1/2 − (√3/2)·tan 20° ≈ 0,185 |
+| S′, P₁₉₀, P₂₅₀ | (y₁₂₀ − 1, 0) | 1/2 + (√3/2)·tan 20° ≈ 0,815 |
+| S′, P₁₉₀, P₂₅₀, P₂₉₀ | (−1/2, −√3/2) | 1 |
+| les mêmes et E′ | (−1/2, t/2) | ≈ 0,508 |
+| les mêmes et P₃₅₀ | (0, −τ/2) | ≈ 0,954 |
+
+Les deux sommes de norme 1 sont, au signe près, les directions des deux côtés de Gibbs : on retrouve l'identité à
+deux segments. Les autres sont < 1 parce que tan 10° < tan 15° = 2 − √3 et tan 20° < tan 30° = 1/√3.
+
+Théorème (corde admissible). Si γ rencontre les six contacts d'une de ses cordes dans un ordre admissible, alors
+L ≥ y₂₀·λ₂₀ + y₁₂₀·λ₁₂₀ + y₂₂₀·λ₂₂₀. Si de plus γ sort à ces trois rotations, L ≥ 2.
+
+- Égalité L = 2 : les contacts se confondent par paires (normes < 1 entre eux), γ est faite de deux segments à
+  60° de la corde, et λ_i = 1 : c'est Gibbs.
+- Pas d'hypothèse de proximité : bosses, crochets et nombre de sommets sont libres tant que l'ordre est
+  admissible.
+- Un chemin à deux segments rencontre toujours les contacts de sa corde ES dans un ordre admissible : on retrouve
+  le théorème à deux segments, hors du domaine compris.
+
+### Près de Gibbs, l'ordre est forcé
+
+Hypothèse : γ est à distance de Fréchet au plus ε = 0,05 d'un chemin de Gibbs Γ. Γ étant paramétré par sa longueur
+b ∈ [0, 2], on parcourt γ et Γ ensemble, sans reculer, à distance ≤ ε : chaque point de γ a un paramètre b,
+croissant le long de γ, avec |γ − Γ(b)| ≤ ε. C'est le voisinage des essais numériques : sommets déplacés d'au plus
+0,05.
+
+Repère : celui de la corde de Γ, soit S = (0, 0), E = (1, 0), C = (1/2, −√3/2). Pour une direction ψ,
+f(b) = ⟨Γ(b), u_ψ⟩ est linéaire sur chaque côté, de pente cos(ψ + 60°) sur SC et cos(ψ − 60°) sur CE.
+
+1. Lemme. Si γ atteint son appui dans la direction ψ en un point de paramètre b, alors f(b) ≥ max f − 2ε. En
+   effet γ passe à ε du sommet où f est maximale, et son point d'appui est à ε de Γ(b).
+2. Corde. Pour ψ = 90° + η avec |η| ≤ 6°, f décroît sur SC et croît sur CE, de pentes au moins cos 36° en valeur
+   absolue : les appuis de γ sont à b ≤ 0,124 ou à b ≥ 1,876, près de S ou près de E. Si sin η > 2ε, alors
+   f(E) = −sin η < −2ε et tous sont près de S ; si sin η < −2ε, tous sont près de E. Or sin 6° ≈ 0,1045 > 2ε.
+   Les directions qui ont un appui près de S forment un fermé, de même près de E, et ces deux fermés recouvrent
+   l'intervalle [84°, 96°], connexe : une direction 90° + η* a un appui S′ près de S et un appui E′ près de E.
+   C'est une corde de γ, inclinée de η* sur celle de Γ, avec |η*| ≤ 6°.
+3. Les quatre autres appuis, dans le repère de la corde de γ, tourné de η* :
+   - à 190° + η*, f décroît tout du long, de pente au plus −sin 14° sur SC : appui à b ≤ 2ε / sin 14° ≈ 0,414 ;
+   - à 350° + η*, par symétrie : b ≥ 1,586 ;
+   - à 290° + η* et à 250° + η*, f est maximale en C, de pentes au moins cos 56° en valeur absolue des deux
+     côtés : |b − 1| ≤ 2ε / cos 56° ≈ 0,179.
+4. Les zones [0 ; 0,414], [0,821 ; 1,179] et [1,586 ; 2] sont disjointes et b croît le long de γ : S′ et P₁₉₀
+   viennent avant P₂₅₀ et P₂₉₀, qui viennent avant E′ et P₃₅₀. L'ordre est admissible.
+
+Théorème local. Toute courbe à distance de Fréchet au plus 0,05 d'un chemin de Gibbs vérifie
+L ≥ y₂₀·λ₂₀ + y₁₂₀·λ₁₂₀ + y₂₂₀·λ₂₂₀ pour la corde ci-dessus. Si elle sort à toutes les rotations, L ≥ 2, avec
+égalité seulement pour un chemin de Gibbs.
+
+C'est la moitié locale de `gibbs_conjecture`. Le rayon 0,05 n'est pas optimal : le même argument tient jusqu'à
+ε ≈ 0,072.
+
+### Statut
+
+- Prouvé à la main, à relire : la formule à cinq appuis ; les sommes partielles et le théorème de la corde
+  admissible ; l'ordre forcé à distance de Fréchet ≤ 0,05 ; le cas d'égalité. Aucune relecture indépendante.
+- Vérifié numériquement, en flottant, par `scripts/multi_vertex_test.py` :
+  - formule à cinq appuis sur 2 000 nuages de points, à 2·10⁻¹⁵ près ;
+  - normes des sommes partielles dans les 8 ordres admissibles : 0,1848, 0,5077, 0,8152, 0,9542 et 1 ;
+  - rapport certifié 2L / Σ y_i λ_i, longueur de la copie réduite jusqu'à Σ y_i λ_i = 2, qui doit rester ≥ 2 :
+    2,0028 et 2,0004 sur les deux V bosselés qui battent les autres jeux ; au moins 2 sur les crochets ; 2,000000
+    au mieux sur 12 descentes de 3 000 essais, chemins à 10 sommets, rayon 0,05 ;
+  - une corde admissible à chacun des chemins visités par ces descentes.
+- Essais ponctuels hors script : 22 500 chemins aléatoires de 3 à 39 sommets, rayon 0,05 : corde admissible à
+  chaque fois, inclinée d'au plus 5,53° (borne arcsin 2ε ≈ 5,74°), contacts dans les zones prévues. Descentes
+  sur des gabarits de 8 à 20 sommets : rien sous 2. À rayon 0,15, 6 chemins sur 22 500 n'ont plus de corde
+  admissible. Chemins à deux segments : corde ES admissible pour les 15 931 formes de la grille de 1°.
+- Pas fait : Lean ; rayon optimal ; zone lointaine.
 
 ## Test numérique sur des chemins à plusieurs sommets
 
@@ -240,9 +354,15 @@ aléatoires de 3 000 essais par jeu :
 | 20°, 220°, 260°, 340° | 1,997849 |
 | les 6 positions « coin » | 1,999662 |
 | toutes les rotations | 2,000020 |
+| somme pondérée des trois échelles de la corde (rapport certifié 2L / Σ y_i λ_i) | 2,000000 |
+
+La dernière ligne est le certificat de « Courbes proches de Gibbs » : ses rotations sont celles de la corde de
+chaque chemin, pas celles de Gibbs. Son rapport minore celui de la première ligne tant que la corde reste dans la
+fenêtre de 9°, ce qui est le cas à rayon 0,05 (inclinaison ≤ 5,74°).
 
 Crochets (un sommet ajouté avant S à 0,01 ou 0,03, puis son miroir après E) : un crochet seul allonge toujours ;
-deux crochets ne font pas mieux que prolonger les deux côtés, ce qui laisse le rapport à 2.
+deux crochets ne font pas mieux que prolonger les deux côtés, ce qui laisse le rapport à 2. Pareil pour le rapport
+certifié.
 
 Limites : indication numérique, pas une preuve. 10 sommets, rayon 0,05, descente aléatoire grossière : elle
 retrouve seule les deux contre-exemples (gains de 2·10⁻³ et 3·10⁻⁴), mais ne revient à 2 qu'à 2·10⁻⁵ près ; un
@@ -251,30 +371,18 @@ cas : rien sous 2 pour les trois rotations de la corde (meilleur rapport 2,00006
 
 ## Ce qui manque
 
-1. Trois rotations de la corde au-delà de deux segments : chemins à plusieurs sommets, puis courbes quelconques
-   proches de Gibbs, avec des côtés bosselés et des appuis étalés en amas près de S, C et E. À montrer : s'étaler
-   dans un amas coûte plus de longueur que le gain sur les trois échelles de la corde.
-   Piste, calculée à la main et contrôlée par un essai ponctuel hors script :
-   - pour toute courbe, Σ y_i λ_i ne dépend que de cinq valeurs d'appui. Dans le repère de la corde (corde à 0°,
-     normale sortante à 90°) : κ·[h(190°) + h(350°)] + μ·[h(250°) + h(290°)] + τ·h(90°), avec κ et μ comme dans
-     « Hors du domaine » et τ = 2μ + 2t·y₁₂₀ ≈ 1,908 ;
-   - si la corde S′E′ est une arête de l'enveloppe convexe, l'appui à 90° se partage par moitié entre S′ et E′ ;
-   - sommation par parties : L ≥ Σ y_i λ_i dès que la courbe rencontre S′ et l'appui à 190°, puis les appuis à
-     290° et 250°, puis E′ et l'appui à 350°, dans un ordre libre à l'intérieur de chaque paire. Les sommes
-     partielles ont alors pour normes 0,954 ou 0,508, puis 1, puis 0,185 ou 0,815, puis 1, puis 0,508 ou 0,954 ;
-   - essai : 140 315 chemins aléatoires de 3 à 19 sommets, écarts jusqu'à 0,4, crochets aux bouts compris. Aucune
-     violation de L ≥ Σ y_i λ_i sur les 138 399 chemins qui suivent cet ordre, 2 sur les 1 916 autres.
-
-   Reste à rédiger, à montrer que cet ordre est forcé près de Gibbs, et à en faire un contrôle dans
-   `scripts/multi_vertex_test.py`.
-2. Relecture de la preuve à deux segments, puis Lean : une identité trigonométrique et trois calculs d'appui.
-3. Rayon explicite du voisinage pour les courbes, puis énoncé Lean. À deux segments, plus de rayon à chercher : le
-   théorème y est global.
-4. Zone lointaine : arbre de preuve restreint aux chemins hors du voisinage.
+1. Relecture indépendante des deux esquisses, deux segments et courbes : rien n'a été relu par quelqu'un d'autre.
+2. Lean. Deux segments : une identité trigonométrique et trois calculs d'appui. Courbes : formule à cinq appuis,
+   sommation par parties, puis l'ordre forcé, dont l'argument de connexité pour la corde est le morceau le moins
+   mécanique.
+3. Zone lointaine : courbes à distance de Fréchet > 0,05 de tout chemin de Gibbs. Arbre de preuve restreint à ces
+   courbes ; reste à dire comment l'arbre exclut le voisinage. À noter : le théorème de la corde admissible ne
+   demande aucune proximité, seulement une corde dont les contacts viennent dans le bon ordre.
+4. Rayon : 0,05 suffit, l'argument va jusqu'à ε ≈ 0,072. Un rayon plus grand allégerait la zone lointaine.
 
 ## Reproduire
 
 - `python3 scripts/local_certificate.py` (numpy, flottant, environ 3 s) : formes closes, multiplicateurs,
   croissance, trois rotations de la corde.
-- `python3 scripts/multi_vertex_test.py` (numpy, flottant, environ 30 s) : bosses, contre-exemples, crochets,
-  descentes.
+- `python3 scripts/multi_vertex_test.py` (numpy, flottant, environ 50 s) : certificat de la corde, bosses,
+  contre-exemples, crochets, descentes.

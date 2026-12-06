@@ -16,20 +16,33 @@ Checks, in floating point:
    the six leg rotations: V-shaped paths with a bump on each side have a ratio below 2;
 3. hooks at the ends never shorten the path;
 4. descents on 10-vertex paths find again a ratio below 2 for these two sets, and none with the
-   three chord rotations alone or with all rotations.
+   three chord rotations alone or with all rotations;
+5. chord certificate. A chord of a path is a line that supports it and touches it at two vertices.
+   Laid along each edge of the forest it gives three scales; weighted by the chord multipliers,
+   their sum only involves five support values: along the outward normal of the chord, and 100 and
+   160 deg on either side of it. Summation by parts bounds this sum by the length when the path
+   meets (chord start, support at +100), then (supports at +160 and -160), then (chord end, support
+   at -100): every partial sum of the contact vectors then has norm at most 1. Checked: the
+   five-support formula, the partial sums, and length >= weighted chord scales on the bumped V
+   paths, the hooks and the descents, where every path visited has such a chord.
 
 Needs numpy. Usage: python3 scripts/multi_vertex_test.py
 """
 import functools
+import itertools
 import math
 
 import numpy as np
 
 from local_certificate import (
+    APEX_DEGREES,
+    APEX_HALF_ANGLE,
+    BASE_DEGREES,
     CHORD_MULTIPLIERS,
     EDGE_LENGTHS,
     EDGE_NORMALS,
     GIBBS_PATH,
+    HALF_TURN_DEGREES,
     KINK_SIDE_AND_CORNER,
     LEG_MULTIPLIERS,
     TWICE_FOREST_AREA,
@@ -50,6 +63,24 @@ ROTATION_SETS = {
     "6 leg rotations": sorted(tight for tight, (side, corner) in KINK_SIDE_AND_CORNER.items() if corner),
 }
 ALL_ROTATIONS = "all rotations"
+CHORD_CERTIFICATE = "weighted chord scales"
+CHORD_TIGHTS = np.array(sorted(CHORD_MULTIPLIERS), dtype=float)
+CHORD_WEIGHTS = np.array([CHORD_MULTIPLIERS[tight] for tight in sorted(CHORD_MULTIPLIERS)])
+BASE_CORNER_TURN = float(HALF_TURN_DEGREES - BASE_DEGREES)
+APEX_TURN = float(HALF_TURN_DEGREES - APEX_DEGREES)
+CHORD_NORMAL_WEIGHT = math.sqrt(3) + math.tan(APEX_HALF_ANGLE)
+BASE_CORNER_WEIGHT = 1 / (2 * math.cos(APEX_HALF_ANGLE))
+APEX_WEIGHT = math.sqrt(3) / (2 * math.cos(2 * APEX_HALF_ANGLE))
+SUPPORT_WEIGHT_BY_TURN = {
+    0.0: CHORD_NORMAL_WEIGHT,
+    BASE_CORNER_TURN: BASE_CORNER_WEIGHT,
+    -BASE_CORNER_TURN: BASE_CORNER_WEIGHT,
+    APEX_TURN: APEX_WEIGHT,
+    -APEX_TURN: APEX_WEIGHT,
+}
+SUPPORT_FORMULA_TRIALS = 2000
+LARGEST_POINT_SET = 12
+NORM_DECIMALS = 4
 APEX_AND_BUMP_BEATING = {"4 leg rotations": (58.0, 0.025), "6 leg rotations": (59.8, 0.01)}
 TOLERANCE = 1e-9
 BUMP_DEPTHS = (0.01, 0.05)
@@ -105,14 +136,73 @@ def ratio_over_all_rotations(points):
     return path_length(points) / float(scales(points, support_change_rotations(points)).min())
 
 
+def unit(heading):
+    return np.array([math.cos(math.radians(heading)), math.sin(math.radians(heading))])
+
+
+def clockwise_hull_edges(points):
+    by_position = sorted(range(len(points)), key=lambda index: tuple(points[index]))
+
+    def turns_left(before, middle, after):
+        first, second = points[middle] - points[before], points[after] - points[middle]
+        return first[0] * second[1] - first[1] * second[0] > 0
+
+    def chain(indices):
+        kept = []
+        for index in indices:
+            while len(kept) >= 2 and not turns_left(kept[-2], kept[-1], index):
+                kept.pop()
+            kept.append(index)
+        return kept[:-1]
+
+    corners = chain(by_position) + chain(by_position[::-1])
+    return list(zip(corners[1:] + corners[:1], corners))
+
+
+def support_vertex(points, heading):
+    return int(np.argmax(points @ unit(heading)))
+
+
+def contact_groups(points, chord_ends, axis):
+    start, end = chord_ends
+    return [
+        (start, support_vertex(points, axis + BASE_CORNER_TURN)),
+        (support_vertex(points, axis + APEX_TURN), support_vertex(points, axis - APEX_TURN)),
+        (end, support_vertex(points, axis - BASE_CORNER_TURN)),
+    ]
+
+
+def in_path_order(groups):
+    return all(max(earlier) <= min(later) for earlier, later in zip(groups, groups[1:]))
+
+
+def admissible_chord_axes(points):
+    axes = []
+    for start, end in clockwise_hull_edges(points):
+        chord = points[end] - points[start]
+        # The path lies on the right of a clockwise hull edge: the outward normal is a quarter turn to its left.
+        axis = math.degrees(math.atan2(chord[1], chord[0])) + 90.0
+        groups = contact_groups(points, (start, end), axis)
+        if in_path_order(groups) or in_path_order(groups[::-1]):
+            axes.append(axis)
+    return axes
+
+
+def weighted_chord_scales(points, axis):
+    return float(CHORD_WEIGHTS @ scales(points, CHORD_TIGHTS + AXIS_HEADING - axis))
+
+
+def chord_certificate_ratio(points):
+    certified_lengths = [weighted_chord_scales(points, axis) for axis in admissible_chord_axes(points)]
+    assert certified_lengths, "no chord whose contacts are met in the admissible order"
+    return GIBBS_LENGTH * path_length(points) / max(certified_lengths)
+
+
 OBJECTIVES = {
     **{name: functools.partial(ratio, tights=tights) for name, tights in ROTATION_SETS.items()},
     ALL_ROTATIONS: ratio_over_all_rotations,
+    CHORD_CERTIFICATE: chord_certificate_ratio,
 }
-
-
-def unit(heading):
-    return np.array([math.cos(math.radians(heading)), math.sin(math.radians(heading))])
 
 
 def bumped_v(apex, depth_on_sc, depth_on_ce):
@@ -173,10 +263,12 @@ def check_bumped_v_paths():
         check_exact_minima(points)
         ratios = {other: objective(points) for other, objective in OBJECTIVES.items()}
         assert ratios[name] < GIBBS_LENGTH - TOLERANCE, ratios
-        assert min(ratios["3 chord rotations"], ratios[ALL_ROTATIONS]) > GIBBS_LENGTH, ratios
+        never_beaten = ("3 chord rotations", ALL_ROTATIONS, CHORD_CERTIFICATE)
+        assert min(ratios[other] for other in never_beaten) > GIBBS_LENGTH, ratios
         print(
             f"V of {apex} deg with a bump of {depth} on each side: ratio {ratios[name]:.6f} with the {name},"
-            f" {ratios[ALL_ROTATIONS]:.6f} with all rotations"
+            f" {ratios[ALL_ROTATIONS]:.6f} with all rotations,"
+            f" {ratios[CHORD_CERTIFICATE]:.6f} with the {CHORD_CERTIFICATE}"
         )
 
 
@@ -221,7 +313,47 @@ def check_descents():
         print(f"{DESCENT_COUNT} descents on {len(base)}-vertex paths, {name}: best ratio {best_ratio:.6f}")
 
 
+def worst_support_formula_gap(generator):
+    worst_gap = 0.0
+    for trial in range(SUPPORT_FORMULA_TRIALS):
+        points = generator.uniform(-1.0, 1.0, size=(generator.integers(2, LARGEST_POINT_SET + 1), 2))
+        axis = generator.uniform(0.0, 360.0)
+        weighted_supports = sum(
+            weight * (points @ unit(axis + turn)).max() for turn, weight in SUPPORT_WEIGHT_BY_TURN.items()
+        )
+        worst_gap = max(worst_gap, abs(weighted_supports - weighted_chord_scales(points, axis)))
+    return worst_gap
+
+
+def admissible_partial_sum_norms():
+    half_chord = CHORD_NORMAL_WEIGHT / 2 * unit(0.0)
+    groups = [
+        [half_chord, BASE_CORNER_WEIGHT * unit(BASE_CORNER_TURN)],
+        [APEX_WEIGHT * unit(APEX_TURN), APEX_WEIGHT * unit(-APEX_TURN)],
+        [half_chord, BASE_CORNER_WEIGHT * unit(-BASE_CORNER_TURN)],
+    ]
+    norms = []
+    for arrangement in itertools.product(*(itertools.permutations(group) for group in groups)):
+        partial_sums = np.cumsum([vector for group in arrangement for vector in group], axis=0)
+        assert np.linalg.norm(partial_sums[-1]) < TOLERANCE, partial_sums[-1]
+        norms.extend(np.linalg.norm(partial_sums[:-1], axis=1))
+    return norms
+
+
+def check_chord_certificate():
+    worst_gap = worst_support_formula_gap(np.random.default_rng(RANDOM_SEED))
+    assert worst_gap < TOLERANCE, worst_gap
+    norms = admissible_partial_sum_norms()
+    assert max(norms) < 1 + TOLERANCE, max(norms)
+    assert len(admissible_chord_axes(GIBBS_PATH)) == 1
+    assert abs(chord_certificate_ratio(GIBBS_PATH) - GIBBS_LENGTH) < TOLERANCE
+    distinct_norms = sorted({round(float(norm), NORM_DECIMALS) for norm in norms})
+    print(f"five supports: weighted chord scales on {SUPPORT_FORMULA_TRIALS} point sets within {worst_gap:.1e}")
+    print(f"partial sums of the contact vectors in the admissible orders: norms {distinct_norms}")
+
+
 def main():
+    check_chord_certificate()
     check_bumps()
     check_bumped_v_paths()
     check_hooks()
