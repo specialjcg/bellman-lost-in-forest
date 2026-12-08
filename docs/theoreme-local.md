@@ -259,6 +259,9 @@ de somme nulle. En rangeant les contacts dans l'ordre où γ les rencontre, et a
     Σ y_i λ_i = Σ ⟨p_j, v_j⟩ = − Σ ⟨p_{j+1} − p_j, V_j⟩ ≤ max ‖V_j‖ · Σ |p_{j+1} − p_j| ≤ max ‖V_j‖ · L.
 
 Ordre admissible : S′ et P₁₉₀, puis P₂₅₀ et P₂₉₀, puis E′ et P₃₅₀, libre dans chaque paire ; ou l'ordre inverse.
+Soit 16 ordres, 8 et leurs inverses, de mêmes normes. Condition suffisante, pas nécessaire : 304 des 720 ordres des
+six contacts ont toutes leurs sommes partielles ≤ 1, et un point d'appui non unique peut être choisi parmi les
+ex æquo. Le théorème se lit donc « s'il existe un choix des points d'appui rencontrés dans un ordre admissible ».
 Sommes partielles dans un ordre admissible :
 
 | contacts déjà rencontrés | somme partielle | norme |
@@ -273,17 +276,21 @@ Sommes partielles dans un ordre admissible :
 | les mêmes et P₃₅₀ | (0, −τ/2) | ≈ 0,954 |
 
 Les deux sommes de norme 1 sont, au signe près, les directions des deux côtés de Gibbs : on retrouve l'identité à
-deux segments. Les autres sont < 1 parce que tan 10° < tan 15° = 2 − √3 et tan 20° < tan 30° = 1/√3.
+deux segments. Les autres sont < 1 parce que tan 10° < tan 15° = 2 − √3, tan 20° < tan 30° = 1/√3 et cos 10° > 1/2.
 
 Théorème (corde admissible). Si γ rencontre les six contacts d'une de ses cordes dans un ordre admissible, alors
 L ≥ y₂₀·λ₂₀ + y₁₂₀·λ₁₂₀ + y₂₂₀·λ₂₂₀. Si de plus γ sort à ces trois rotations, L ≥ 2.
 
-- Égalité L = 2 : les contacts se confondent par paires (normes < 1 entre eux), γ est faite de deux segments à
-  60° de la corde, et λ_i = 1 : c'est Gibbs.
+- Égalité L = Σ y_i λ_i : Σ |p_{j+1} − p_j| = L, donc γ est exactement la ligne brisée des contacts, sans rien
+  avant le premier ni après le dernier. Les normes < 1 forcent p₁ = p₂, p₃ = p₄, p₅ = p₆ ; les normes = 1
+  imposent aux deux segments les directions de Gibbs, à 60° de la corde. S′ et E′ étant sur la corde, les deux
+  segments ont même longueur ℓ : γ est un Gibbs à l'échelle ℓ, et λ_i = ℓ. Avec λ_i ≥ 1 et L = 2 : ℓ = 1, Gibbs.
 - Pas d'hypothèse de proximité : bosses, crochets et nombre de sommets sont libres tant que l'ordre est
   admissible.
 - Un chemin à deux segments rencontre toujours les contacts de sa corde ES dans un ordre admissible : on retrouve
-  le théorème à deux segments, hors du domaine compris.
+  le théorème à deux segments, hors du domaine compris. Preuve : ⟨E − S, u₁₉₀⟩ < 0 et ⟨E − S, u₂₅₀⟩ < 0, donc
+  P₁₉₀ et P₂₅₀ sont dans {S, C} ; de même P₂₉₀ et P₃₅₀ dans {C, E}. L'ordre n'est violé que si P₁₉₀ = C et
+  P₂₅₀ = S, ou P₂₉₀ = E et P₃₅₀ = C. Or P₁₉₀ = C ⇔ Ŝ ≥ 80° et P₂₅₀ = S ⇔ Ŝ ≤ 20° : incompatibles ; de même en E.
 
 ### Près de Gibbs, l'ordre est forcé
 
@@ -292,8 +299,9 @@ b ∈ [0, 2], on parcourt γ et Γ ensemble, sans reculer, à distance ≤ ε. C
 monotone, pas une fonction : un point de γ peut être apparié à tout un intervalle de paramètres b, tous avec
 |γ − Γ(b)| ≤ ε, et si un point de γ vient avant un autre, chacun de ses paramètres est inférieur ou égal à chacun
 de ceux de l'autre. Si la distance de Fréchet, qui est une borne inférieure, n'est pas atteinte, on prend un
-appariement à distance ≤ ε′ pour un ε′ à peine plus grand : l'argument a de la marge jusqu'à 0,072. C'est le
-voisinage des essais numériques : sommets déplacés d'au plus 0,05.
+appariement à distance ≤ ε′ pour un ε′ à peine plus grand : avec la fenêtre de 6° ci-dessous, l'argument a de la
+marge jusqu'à ε = sin 6° / 2 ≈ 0,052. Ce voisinage contient les chemins des essais numériques, sommets déplacés
+d'au plus 0,05.
 
 Repère : celui de la corde de Γ, soit S = (0, 0), E = (1, 0), C = (1/2, −√3/2). Pour une direction ψ,
 f(b) = ⟨Γ(b), u_ψ⟩ est linéaire sur chaque côté, de pente cos(ψ + 60°) sur SC et cos(ψ − 60°) sur CE.
@@ -304,11 +312,13 @@ f(b) = ⟨Γ(b), u_ψ⟩ est linéaire sur chaque côté, de pente cos(ψ + 60°
 2. Corde. Pour ψ = 90° + η avec |η| ≤ 6°, f décroît sur SC et croît sur CE, de pentes au moins cos 36° en valeur
    absolue : les appuis de γ sont à b ≤ 0,124 ou à b ≥ 1,876, près de S ou près de E. Si sin η > 2ε, alors
    f(E) = −sin η < −2ε et tous sont près de S ; si sin η < −2ε, tous sont près de E. Or sin 6° ≈ 0,1045 > 2ε.
-   Les directions qui ont un appui près de S forment un fermé, de même près de E, et ces deux fermés recouvrent
+   Les directions qui ont un appui près de S forment un fermé, de même près de E : si ψ_n → ψ avec un appui
+   γ(s_n) apparié à b_n ≤ 0,124, une sous-suite (s_n, b_n) converge vers (s, b), γ(s) est un appui de direction ψ
+   par continuité de h, et (s, b) reste dans l'appariement, qui est compact. Ces deux fermés recouvrent
    l'intervalle [84°, 96°], connexe : une direction 90° + η* a un appui S′ près de S et un appui E′ près de E.
    C'est une corde de γ, inclinée de η* sur celle de Γ, avec |η*| ≤ 6°.
 3. Les quatre autres appuis, dans le repère de la corde de γ, tourné de η* :
-   - à 190° + η*, f décroît tout du long, de pente au plus −sin 14° sur SC : appui à b ≤ 2ε / sin 14° ≈ 0,414 ;
+   - à 190° + η*, f décroît tout du long, de pente au plus −sin 14° sur SC : appui à b ≤ 2ε / sin 14° ≈ 0,4134 < 0,414 ;
    - à 350° + η*, par symétrie : b ≥ 1,586 ;
    - à 290° + η* et à 250° + η*, f est maximale en C, de pentes au moins cos 56° en valeur absolue des deux
      côtés : |b − 1| ≤ 2ε / cos 56° ≈ 0,179.
@@ -321,8 +331,8 @@ Théorème local. Toute courbe à distance de Fréchet au plus 0,05 d'un chemin 
 L ≥ y₂₀·λ₂₀ + y₁₂₀·λ₁₂₀ + y₂₂₀·λ₂₂₀ pour la corde ci-dessus. Si elle sort à toutes les rotations, L ≥ 2, avec
 égalité seulement pour un chemin de Gibbs.
 
-C'est la moitié locale de `gibbs_conjecture`. Le rayon 0,05 n'est pas optimal : le même argument tient jusqu'à
-ε ≈ 0,072.
+C'est la moitié locale de `gibbs_conjecture`. Le rayon 0,05 n'est pas optimal : en élargissant la fenêtre de 6° à
+arcsin 2ε et en recalculant les pentes, le même argument tient jusqu'à ε ≈ 0,0728, où les zones se touchent.
 
 ### Statut
 
@@ -332,20 +342,35 @@ C'est la moitié locale de `gibbs_conjecture`. Le rayon 0,05 n'est pas optimal :
   refaits à la main ; attaque numérique avec un code séparé, hors script. 40 000 chemins quelconques : aucune
   violation de L ≥ Σ y_i λ_i sur 24 149 cordes admissibles, 4 735 sur 177 132 cordes non admissibles. 30 000 chemins
   à rayon 0,05 : toujours une corde admissible, inclinée d'au plus 5,74°, contacts dans les zones prévues.
-  Descentes sur 10, 14 et 15 sommets : rapport certifié ≥ 2,0000001. Aucune erreur trouvée. Le cas d'égalité n'a
-  pas été relu. Pas de relecture par un mathématicien.
+  Descentes sur 10, 14 et 15 sommets : rapport certifié ≥ 2, infimum atteint en Gibbs seul. Aucune erreur trouvée.
+  Pas de relecture par un mathématicien.
+- Troisième lecture, 2026-12-06, agent indépendant, toute la section : aucune erreur. Trois pas affirmés sans preuve,
+  vrais, complétés ici : fermeture des deux ensembles de directions, ordre admissible à deux segments, cas
+  d'égalité. Imprécisions corrigées : rayon limite (0,052 avec la fenêtre de 6°, 0,0728 en l'élargissant), ordre
+  admissible suffisant et non nécessaire. Trou signalé, comblé depuis : l'ordre forcé n'avait aucun contrôle dans
+  le dépôt.
 - Vérifié numériquement, en flottant, par `scripts/multi_vertex_test.py` :
   - formule à cinq appuis sur 2 000 nuages de points, à 2·10⁻¹⁵ près ;
-  - normes des sommes partielles dans les 8 ordres admissibles : 0,1848, 0,5077, 0,8152, 0,9542 et 1 ;
+  - normes des sommes partielles dans les 8 ordres admissibles directs (les 8 inverses ont les mêmes) : 0,1848,
+    0,5077, 0,8152, 0,9542 et 1 ;
   - rapport certifié 2L / Σ y_i λ_i, longueur de la copie réduite jusqu'à Σ y_i λ_i = 2, qui doit rester ≥ 2 :
     2,0028 et 2,0004 sur les deux V bosselés qui battent les autres jeux ; au moins 2 sur les crochets ; 2,000000
     au mieux sur 12 descentes de 3 000 essais, chemins à 10 sommets, rayon 0,05 ;
-  - une corde admissible à chacun des chemins visités par ces descentes.
+  - une corde admissible à chacun des chemins visités par ces descentes ;
+  - ordre forcé, sur 3 000 chemins de 3 à 39 sommets à distance de Fréchet ≤ 0,05, paramètre de Gibbs connu pour
+    chaque sommet, la moitié des chemins massés autour d'un sommet de Gibbs : lemme à 2ε dans 72 directions ;
+    corde de S à E inclinée d'au plus 5,732° (borne 5,739°) ; contacts dans les zones [0 ; 0,4134],
+    [0,8212 ; 1,1788], [1,5866 ; 2], donc ordre admissible. Écarts vus : 0,284 d'un bout, 0,125 du coin. Les
+    bornes des zones ont donc du jeu : le contrôle vérifie qu'elles tiennent, pas qu'elles sont serrées.
 - Essais ponctuels hors script : 22 500 chemins aléatoires de 3 à 39 sommets, rayon 0,05 : corde admissible à
   chaque fois, inclinée d'au plus 5,53° (borne arcsin 2ε ≈ 5,74°), contacts dans les zones prévues. Descentes
   sur des gabarits de 8 à 20 sommets : rien sous 2. À rayon 0,15, 6 chemins sur 22 500 n'ont plus de corde
   admissible. Chemins à deux segments : corde ES admissible pour les 15 931 formes de la grille de 1°.
-- Pas fait : Lean ; rayon optimal ; zone lointaine.
+- Lean, 2026-12-08 : théorème de la corde admissible prouvé (`chord_bound`, `lean/BellmanForest/Chord/`), axiomes
+  standard seulement : formule à cinq appuis, sommes partielles des 16 ordres, sommation par parties, sortie à une
+  rotation réelle quelconque. Pas en Lean : l'ordre forcé près de Gibbs, le cas d'égalité, les chemins à deux
+  segments.
+- Pas fait : rayon optimal ; zone lointaine.
 
 ## Test numérique sur des chemins à plusieurs sommets
 
@@ -386,9 +411,9 @@ cas : rien sous 2 pour les trois rotations de la corde (meilleur rapport 2,00006
 1. Relecture par un mathématicien des deux esquisses. Courbes : une seconde lecture est faite, voir « Statut ».
    Deux segments : seuls l'identité et le lemme ont été refaits à la main ; les échelles exactes, φ ≥ 0 et la
    seconde preuve ne sont contrôlés que numériquement.
-2. Lean. Deux segments : une identité trigonométrique et trois calculs d'appui. Courbes : formule à cinq appuis,
-   sommation par parties, puis l'ordre forcé, dont l'argument de connexité pour la corde est le morceau le moins
-   mécanique.
+2. Lean. Fait : le théorème de la corde admissible (`chord_bound`). Reste : l'ordre forcé près de Gibbs, dont
+   l'argument de connexité pour la corde est le morceau le moins mécanique ; les chemins à deux segments (leur corde
+   ES est toujours admissible) ; le cas d'égalité.
 3. Zone lointaine : courbes à distance de Fréchet > 0,05 de tout chemin de Gibbs. Arbre de preuve restreint à ces
    courbes ; reste à dire comment l'arbre exclut le voisinage. À noter : le théorème de la corde admissible ne
    demande aucune proximité, seulement une corde dont les contacts viennent dans le bon ordre.
