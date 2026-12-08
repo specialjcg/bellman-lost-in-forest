@@ -25,6 +25,10 @@ Bornes antérieures (1,882 sur 30°, 1,783 sur 40°, 8/5, 3/2, 63/50, …) : imp
 leurs arbres restent dans l'historique git. `grid20_bound` reste dans le dépôt : `grid10_bound` est trop lourd
 pour git (5 734 fichiers) et pour le build courant.
 
+Prouvé aussi, axiomes standard seulement : `chord_bound` (`lean/BellmanForest/Chord/`). Un chemin qui sort et
+rencontre les six contacts d'une de ses cordes dans un ordre admissible a une longueur ≥ 2. Pas d'arbre : formule
+à cinq appuis et sommation par parties.
+
 Ouvert : `gibbs_conjecture : bellmanConstant = 2`.
 
 Bornes exactes des grilles de rotations (flottant) : 40° → 1,78332, 30° → 1,88205, 20° → 1,96962 = 2 cos 10°,
@@ -68,7 +72,7 @@ Courbes proches de Gibbs ([docs/theoreme-local.md](docs/theoreme-local.md)) : ce
 de la courbe, ne font intervenir que 5 valeurs d'appui, et une sommation par parties donne longueur ≥ Σ y_i λ_i
 dès que la courbe rencontre ses contacts dans l'ordre S, C, E, donc longueur ≥ 2 si elle sort. Cet ordre est forcé
 à distance de Fréchet ≤ 0,05 d'un chemin de Gibbs : c'est la moitié locale de la conjecture, prouvée à la main,
-contrôlée par descentes, pas en Lean. Seconde lecture faite, aucune erreur trouvée ; pas de relecture par un
+contrôlée par descentes. Le théorème de la corde est prouvé en Lean (`chord_bound`), l'ordre forcé ne l'est pas. Seconde lecture faite, aucune erreur trouvée ; pas de relecture par un
 mathématicien. Reste la zone lointaine.
 
 ## Méthode

@@ -20,6 +20,20 @@
   chaîne que la grille 20° avec `--atoms-step 10 --target 1.975
   --node-budget 30000000` et `grid10` / `Trees/Grid10`. Le sommet (`Base`)
   demande 341 Go : à construire sur une grosse machine.
+- **Prouvé** : `chord_bound` (`Chord/`), axiomes standard seulement, dans le build
+  par défaut, sans arbre. Un plan qui sort et rencontre les six contacts d'une de
+  ses cordes (deux bouts, appuis à 190°, 250°, 290°, 350° dans le repère de la
+  corde) dans un ordre admissible a une longueur ≥ 2.
+  - `Trig.lean` : tan 10°, tan 20°, √3 + tan 10° via cos 10° et sin 10°, bornes.
+  - `PartialSums.lean` : sommation par parties sur six poids de somme nulle,
+    sommes partielles dans le disque unité pour les 16 ordres admissibles
+    (`admissible_le`).
+  - `EscapeReal.lean` : `escape_contacts` pour un cap réel et la forêt exacte.
+  - `FiveSupports.lean` : identités de 10° (`linear_combination` sur
+    `triple_cos`, `triple_sin`, `pythagoras`), les trois rotations de la corde
+    et le regroupement sur les poids du certificat (`collect`).
+  - `Theorem.lean` : l'assemblage.
+- Arbres sur grille :
   - `Reaches.lean` : visites rencontrées dans l'ordre (`Reaches`), et une
     visite de plus s'insère quelque part dans l'ordre (`reaches_insert`).
   - `RotationTree.lean` : les translations sont éliminées. Pour une rotation
