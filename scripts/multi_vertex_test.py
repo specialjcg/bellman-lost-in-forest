@@ -24,13 +24,19 @@ Checks, in floating point:
    meets (chord start, support at +100), then (supports at +160 and -160), then (chord end, support
    at -100): every partial sum of the contact vectors then has norm at most 1. Checked: the
    five-support formula, the partial sums, and length >= weighted chord scales on the bumped V
-   paths, the hooks and the descents, where every path visited has such a chord.
+   paths, the hooks and the descents, where every path visited has such a chord;
+6. forced order near Gibbs' path. Sampled paths at Frechet distance at most 0.05 from Gibbs' path,
+   each vertex matched to a known Gibbs parameter b in [0, 2]: a support in a direction psi is
+   matched to a parameter where Gibbs' path reaches its maximum minus 2 * 0.05; the path has a chord
+   tilted by at most arcsin(2 * 0.05) from Gibbs' chord; its six contacts have parameters in the
+   three zones of the hand proof, so they come in the admissible order.
 
 Needs numpy. Usage: python3 scripts/multi_vertex_test.py
 """
 import functools
 import itertools
 import math
+import operator
 
 import numpy as np
 
@@ -82,6 +88,14 @@ SUPPORT_WEIGHT_BY_TURN = {
 SUPPORT_FORMULA_TRIALS = 2000
 LARGEST_POINT_SET = 12
 NORM_DECIMALS = 4
+FRECHET_RADIUS = 0.05
+CHORD_TILT_WINDOW = 6.0
+FORCED_ORDER_PATHS = 3000
+FORCED_ORDER_VERTICES = (3, 40)
+LEMMA_DIRECTIONS = np.arange(0.0, 360.0, 5.0)
+CORNER_PARAMETER = 1.0
+END_PARAMETER = 2.0
+CROWD_SPREAD = 0.4
 APEX_AND_BUMP_BEATING = {"4 leg rotations": (58.0, 0.025), "6 leg rotations": (59.8, 0.01)}
 TOLERANCE = 1e-9
 BUMP_DEPTHS = (0.01, 0.05)
@@ -364,8 +378,110 @@ def check_chord_certificate():
     print(f"partial sums of the contact vectors in the admissible orders: norms {distinct_norms}")
 
 
+def gibbs_point(parameter):
+    if parameter <= CORNER_PARAMETER:
+        return START + parameter * (CORNER - START)
+    return CORNER + (parameter - CORNER_PARAMETER) * (END - CORNER)
+
+
+def proof_zones():
+    reach = 2 * FRECHET_RADIUS
+    chord_end = reach / math.cos(math.radians(30 + CHORD_TILT_WINDOW))
+    base_corner = reach / math.sin(math.radians(20 - CHORD_TILT_WINDOW))
+    apex = reach / math.cos(math.radians(50 + CHORD_TILT_WINDOW))
+    contact_zones = (
+        (0.0, base_corner),
+        (CORNER_PARAMETER - apex, CORNER_PARAMETER + apex),
+        (END_PARAMETER - base_corner, END_PARAMETER),
+    )
+    return chord_end, contact_zones
+
+
+def path_in_frechet_ball(generator):
+    count = generator.integers(*FORCED_ORDER_VERTICES) - 3
+    # Half of the paths crowd their vertices around one Gibbs vertex, where the contacts stray furthest.
+    if generator.random() < 0.5:
+        inner = generator.uniform(0.0, END_PARAMETER, size=count)
+    else:
+        crowd = generator.choice([0.0, CORNER_PARAMETER, END_PARAMETER])
+        inner = np.clip(crowd + generator.uniform(-CROWD_SPREAD, CROWD_SPREAD, size=count), 0.0, END_PARAMETER)
+    # A vertex at the corner keeps each edge of the path matched to a straight piece of Gibbs' path,
+    # so the linear matching stays within the radius.
+    parameters = np.sort(np.concatenate([[0.0, CORNER_PARAMETER, END_PARAMETER], inner]))
+    headings = generator.uniform(0.0, 360.0, size=len(parameters))
+    radii = FRECHET_RADIUS * np.where(generator.random(len(parameters)) < 0.5, 1.0, generator.random(len(parameters)))
+    offsets = radii[:, None] * np.column_stack([np.cos(np.radians(headings)), np.sin(np.radians(headings))])
+    return np.array([gibbs_point(parameter) for parameter in parameters]) + offsets, parameters
+
+
+def lemma_holds(points, parameters):
+    gibbs_vertices = np.array([START, CORNER, END])
+    for heading in LEMMA_DIRECTIONS:
+        direction = unit(heading)
+        highest = float((gibbs_vertices @ direction).max())
+        for vertex in support_vertices(points, heading):
+            if gibbs_point(parameters[vertex]) @ direction < highest - 2 * FRECHET_RADIUS - TOLERANCE:
+                return False
+    return True
+
+
+def tilt_from_gibbs(axis):
+    return (axis - AXIS_HEADING + HALF_TURN_DEGREES) % 360.0 - HALF_TURN_DEGREES
+
+
+def in_zone(parameters, zone):
+    low, high = zone
+    return bool(((parameters >= low) & (parameters <= high)).all())
+
+
+def spanning_chord_tilts(points, parameters, chord_end, contact_zones):
+    tilts = []
+    for start, end in clockwise_hull_edges(points):
+        chord = points[end] - points[start]
+        tilt = tilt_from_gibbs(math.degrees(math.atan2(chord[1], chord[0])) + 90.0)
+        if abs(tilt) > CHORD_TILT_WINDOW:
+            continue
+        near_start = [parameters[vertex] <= chord_end for vertex in (start, end)]
+        near_end = [parameters[vertex] >= END_PARAMETER - chord_end for vertex in (start, end)]
+        assert all(map(operator.or_, near_start, near_end)), (tilt, parameters[[start, end]])
+        if not (near_start[0] and near_end[1]):
+            continue
+        groups = contact_groups(points, (start, end), AXIS_HEADING + tilt)
+        for group, zone in zip(groups, contact_zones):
+            assert all(in_zone(parameters[candidates], zone) for candidates in group), (tilt, group)
+        assert in_path_order(groups), tilt
+        first_group, middle_group, last_group = (np.concatenate(group) for group in groups)
+        end_reach = max(parameters[first_group].max(), END_PARAMETER - parameters[last_group].min())
+        corner_reach = np.abs(parameters[middle_group] - CORNER_PARAMETER).max()
+        tilts.append((tilt, end_reach, corner_reach))
+    return tilts
+
+
+def check_forced_order():
+    chord_end, contact_zones = proof_zones()
+    assert all(earlier[1] < later[0] for earlier, later in zip(contact_zones, contact_zones[1:])), contact_zones
+    assert math.sin(math.radians(CHORD_TILT_WINDOW)) > 2 * FRECHET_RADIUS
+    tilt_bound = math.degrees(math.asin(2 * FRECHET_RADIUS))
+    generator = np.random.default_rng(RANDOM_SEED)
+    largest = np.zeros(3)
+    for trial in range(FORCED_ORDER_PATHS):
+        points, parameters = path_in_frechet_ball(generator)
+        assert lemma_holds(points, parameters)
+        chords = spanning_chord_tilts(points, parameters, chord_end, contact_zones)
+        assert chords, "no chord from near S to near E"
+        assert min(abs(tilt) for tilt, end_reach, corner_reach in chords) <= tilt_bound + TOLERANCE, chords
+        largest = np.maximum(largest, np.abs(np.array(chords)).max(axis=0))
+    rounded = [tuple(round(bound, 4) for bound in zone) for zone in contact_zones]
+    print(
+        f"forced order on {FORCED_ORDER_PATHS} paths at Frechet distance {FRECHET_RADIUS}: support lemma holds;"
+        f" chord tilted by at most {largest[0]:.3f} deg (bound {tilt_bound:.3f}); contacts in the zones {rounded},"
+        f" hence in the admissible order; seen at most {largest[1]:.4f} from an end, {largest[2]:.4f} from the corner"
+    )
+
+
 def main():
     check_chord_certificate()
+    check_forced_order()
     check_bumps()
     check_bumped_v_paths()
     check_hooks()
