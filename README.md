@@ -27,7 +27,8 @@ pour git (5 734 fichiers) et pour le build courant.
 
 Prouvé aussi, axiomes standard seulement : `chord_bound` (`lean/BellmanForest/Chord/`). Un chemin qui sort et
 rencontre les six contacts d'une de ses cordes dans un ordre admissible a une longueur ≥ 2. Pas d'arbre : formule
-à cinq appuis et sommation par parties.
+à cinq appuis et sommation par parties. Corollaire prouvé : un chemin à deux segments qui sort a une longueur ≥ 2
+(`two_segment_bound`).
 
 Ouvert : `gibbs_conjecture : bellmanConstant = 2`.
 
@@ -60,7 +61,7 @@ longueur 2, sans les positions « sur la base » ; minimum pointu (croissance �
 Jensen. Les 3 rotations où la corde longe un bord (20°, 120°, 220°) suffisent aussi, pour tout chemin à deux
 segments et sans voisinage : leurs multiplicateurs changent les trois formes closes en
 a·cos(Ŝ − 60°) + b·cos(Ê − 60°), d'où longueur ≥ Σ y_i λ_i, donc ≥ 2 pour un chemin qui sort (preuve à la main,
-contrôlée sur une grille de 1°, pas en Lean).
+contrôlée sur une grille de 1° ; prouvé en Lean, `two_segment_bound`).
 
 Chemins à plusieurs sommets (`scripts/multi_vertex_test.py`, numérique) : une bosse sur un côté du chemin relâche
 les 3 rotations où ce côté longe un bord de la forêt. Les 4 rotations ci-dessus ne certifient donc que les chemins

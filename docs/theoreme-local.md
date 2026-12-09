@@ -219,7 +219,8 @@ prouver. Elle tient sur tout l'intervalle.
   a + b − Σ y_i λ_i ≥ 1,5·10⁻⁴ hors de Gibbs ; plus court chemin vérifiant les trois inégalités : 2 en Gibbs,
   2,0065 au plus près ailleurs. Sur 6 000 valeurs de s entre 0,01° et 60° : p(s) − 2 sin(30° − s/2) ≥ 1,4·10⁻⁴,
   et Q(q) égal à sa forme factorisée à 10⁻¹² près.
-- Pas fait : Lean. Au-delà de deux segments : section suivante.
+- Lean, 2026-12-09 : prouvé (`two_segment_bound`, `lean/BellmanForest/Chord/TwoSegments.lean`), par la corde ES et
+  `chord_bound`. Au-delà de deux segments : section suivante.
 
 ## Courbes proches de Gibbs : esquisse de preuve
 
@@ -368,8 +369,8 @@ arcsin 2ε et en recalculant les pentes, le même argument tient jusqu'à ε ≈
   admissible. Chemins à deux segments : corde ES admissible pour les 15 931 formes de la grille de 1°.
 - Lean, 2026-12-08 : théorème de la corde admissible prouvé (`chord_bound`, `lean/BellmanForest/Chord/`), axiomes
   standard seulement : formule à cinq appuis, sommes partielles des 16 ordres, sommation par parties, sortie à une
-  rotation réelle quelconque. Pas en Lean : l'ordre forcé près de Gibbs, le cas d'égalité, les chemins à deux
-  segments.
+  rotation réelle quelconque. Lean, 2026-12-09 : chemins à deux segments (`two_segment_bound`), via une corde au-dessus
+  d'un coin (`corner_chord`). Pas en Lean : l'ordre forcé près de Gibbs, le cas d'égalité.
 - Pas fait : rayon optimal ; zone lointaine.
 
 ## Test numérique sur des chemins à plusieurs sommets
@@ -411,9 +412,9 @@ cas : rien sous 2 pour les trois rotations de la corde (meilleur rapport 2,00006
 1. Relecture par un mathématicien des deux esquisses. Courbes : une seconde lecture est faite, voir « Statut ».
    Deux segments : seuls l'identité et le lemme ont été refaits à la main ; les échelles exactes, φ ≥ 0 et la
    seconde preuve ne sont contrôlés que numériquement.
-2. Lean. Fait : le théorème de la corde admissible (`chord_bound`). Reste : l'ordre forcé près de Gibbs, dont
-   l'argument de connexité pour la corde est le morceau le moins mécanique ; les chemins à deux segments (leur corde
-   ES est toujours admissible) ; le cas d'égalité.
+2. Lean. Fait : le théorème de la corde admissible (`chord_bound`) et les chemins à deux segments
+   (`two_segment_bound`). Reste : l'ordre forcé près de Gibbs, dont l'argument de connexité pour la corde est le
+   morceau le moins mécanique ; le cas d'égalité.
 3. Zone lointaine : courbes à distance de Fréchet > 0,05 de tout chemin de Gibbs. Arbre de preuve restreint à ces
    courbes ; reste à dire comment l'arbre exclut le voisinage. À noter : le théorème de la corde admissible ne
    demande aucune proximité, seulement une corde dont les contacts viennent dans le bon ordre.

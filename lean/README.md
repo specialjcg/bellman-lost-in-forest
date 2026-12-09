@@ -33,6 +33,10 @@
     `triple_cos`, `triple_sin`, `pythagoras`), les trois rotations de la corde
     et le regroupement sur les poids du certificat (`collect`).
   - `Theorem.lean` : l'assemblage.
+  - `Corner.lean` : une corde au-dessus d'un coin, trois points qui dominent tous
+    les appuis, donne un ordre admissible (`corner_chord`).
+  - `TwoSegments.lean` : **prouvé**, `two_segment_bound`, un plan à deux segments
+    qui sort a une longueur ≥ 2 (corde ES, appuis aux sommets).
 - Arbres sur grille :
   - `Reaches.lean` : visites rencontrées dans l'ordre (`Reaches`), et une
     visite de plus s'insère quelque part dans l'ordre (`reaches_insert`).
