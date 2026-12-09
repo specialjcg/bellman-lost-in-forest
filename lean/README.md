@@ -37,6 +37,30 @@
     les appuis, donne un ordre admissible (`corner_chord`).
   - `TwoSegments.lean` : **prouvé**, `two_segment_bound`, un plan à deux segments
     qui sort a une longueur ≥ 2 (corde ES, appuis aux sommets).
+  - `Matching.lean` : un plan apparié à une copie de Gibbs (`GibbsMatching`,
+    paramétrage commun monotone, écart ≤ rayon) ; ordre hérité (`time_le`).
+  - `NearSupport.lean` : vu de sa corde inclinée (sinus ≤ 21/200), un appui est
+    apparié à ≤ 2·rayon sous chaque sommet ; zones des six contacts.
+  - `Tilt.lean` : la corde inclinée, par valeurs intermédiaires
+    (`GibbsMatching.exists_chord`).
+  - `Neighbourhood.lean` : **prouvé**, `gibbs_neighbourhood_bound`, un plan à
+    rayon ≤ 1/20 d'une copie de Gibbs qui sort a une longueur ≥ 2.
+  - Corde à poids libres, **prouvé** : `good_chord_bound`, un plan qui sort et
+    rencontre les six contacts d'une corde dans un des 432 bons ordres a une
+    longueur ≥ 2. `Theorem.lean` expose les trois rotations (`chord_rotations`).
+    - `FreeWeights.lean` : poids libres des trois rotations et partage de la
+      corde ; somme nulle, minoration par la sortie, sommation par parties à
+      rayon R dans un ordre quelconque (`free_path_le`).
+    - `SineBracket.lean` : sin 10° racine de 8s³ − 6s + 1, encadré à 10⁻⁶ sans π ;
+      cos 10° par c² = 1 − s².
+    - `IntervalCheck.lean` : intervalles rationnels, vérificateur `Entry.check`
+      et sa correction (`Entry.bound`).
+    - `FreeWeightTable.lean` : **généré** par
+      `scripts/gen_free_weight_certificates.py --lean`, 400 ordres à poids
+      rationnels, vérifiés par le noyau (`decide +kernel`, 45 s), et les 32
+      ordres serrés.
+    - `FreeChord.lean` : l'assemblage ; les 32 ordres serrés passent par
+      `chord_bound`, bouts de corde échangés au besoin.
 - Arbres sur grille :
   - `Reaches.lean` : visites rencontrées dans l'ordre (`Reaches`), et une
     visite de plus s'insère quelque part dans l'ordre (`reaches_insert`).
@@ -81,10 +105,18 @@ plus grossières) ont été retirés et restent dans l'historique git :
 | 1,969 (grille 20°) | 552 628 | 9 min | 14,3 h CPU, 2 h 09 sur 12 cœurs, ≤ 20 Go/fichier |
 | 1,975 (grille 10°) | 4 731 833 | 6,5 h | 270 h CPU, 17 h sur 16 cœurs ; sommet 341 Go, ≤ 50 Go/partie |
 
-- `sorry` restant : `gibbs_conjecture` — le problème ouvert. Aucune grille finie de
-  rotations ne semble atteindre 2 ; l'analyse locale numérique (`bellman-cli gibbs-local`,
-  README racine) indique un minimum local strict au chemin de Gibbs, piste pour la partie
-  locale d'une preuve.
+- **Prouvé** : `bellmanConstant_eq_two` (`Gibbs.lean`), axiomes standard seulement.
+  - `Chord/Between.lean` : lemme 1, un appui à 250° ou 290° entre les deux bouts de corde
+    donne un bon ordre (`decide +kernel` sur les 720 ordres) ; tri des temps avec
+    départage (`exists_good_order`).
+  - `Chord/Maximizers.lean` : temps d'appui d'un chemin continu par direction (`IsTop`),
+    ensembles d'angles ordonnés fermés (projection le long d'un compact).
+  - `Chord/Rotation.lean` : lemme 2 (`far_support_between`), connexité de ℝ et chaîne de
+    neuf pas de 160°.
+  - `Gibbs.lean` : repère de la corde, `escape_bound`, `bellmanConstant_eq_two`.
+- Aucun `sorry` : l'ancien énoncé ouvert `gibbs_conjecture` est retiré de `Basic.lean`, remplacé par
+  `bellmanConstant_eq_two`. Les arbres de grille (`Trees/Grid20`, hors build par défaut) sont à
+  reconstruire contre le nouveau `Basic.lean`.
 
 ```bash
 lake exe cache get && lake build

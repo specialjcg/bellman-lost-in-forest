@@ -60,63 +60,74 @@ theorem directions_three : directions 3 = dir290 := rfl
 theorem directions_four : directions 4 = up := rfl
 theorem directions_five : directions 5 = dir350 := rfl
 
-/-- Chord theorem: a plan that escapes and meets the contacts of one of its
-chords in an admissible order has length at least `2`. -/
-theorem chord_bound {γ : ℝ → ℂ} (lipschitz : LipschitzWith 1 γ) (origin : γ 0 = 0)
+/-- The three rotations laying the chord along an edge: escape gives three
+inequalities on the six contacts' support values. -/
+theorem chord_rotations {γ : ℝ → ℂ} (lipschitz : LipschitzWith 1 γ) (origin : γ 0 = 0)
     {length : ℝ} (escapes : Escapes γ length) {frame : ℂ} {times : Fin 6 → ℝ}
-    (chord : AdmissibleChord γ frame length times) : 2 ≤ length := by
-  have support0 := chord.supports 0
-  have support1 := chord.supports 1
-  have support2 := chord.supports 2
-  have support3 := chord.supports 3
-  have support4 := chord.supports 4
-  have support5 := chord.supports 5
+    (unit : ‖frame‖ = 1)
+    (supports : ∀ index, ∀ other ∈ Set.Icc 0 length,
+      pair (directions index) (frame * γ other) ≤
+        pair (directions index) (frame * γ (times index))) :
+    cos10 ≤ 2 * sin10 * pair dir190 (frame * γ (times 1)) + pair dir290 (frame * γ (times 3)) +
+        (pair up (frame * γ (times 0)) + pair up (frame * γ (times 4))) / 2 ∧
+      cos10 ≤ sin10 * (pair up (frame * γ (times 0)) + pair up (frame * γ (times 4))) +
+        pair dir190 (frame * γ (times 1)) + pair dir350 (frame * γ (times 5)) ∧
+      cos10 ≤ 2 * sin10 * pair dir350 (frame * γ (times 5)) +
+        (pair up (frame * γ (times 0)) + pair up (frame * γ (times 4))) / 2 +
+        pair dir250 (frame * γ (times 2)) := by
+  have support0 := supports 0
+  have support1 := supports 1
+  have support2 := supports 2
+  have support3 := supports 3
+  have support4 := supports 4
+  have support5 := supports 5
   rw [directions_zero] at support0
   rw [directions_one] at support1
   rw [directions_two] at support2
   rw [directions_three] at support3
   rw [directions_four] at support4
   rw [directions_five] at support5
-  have collected := collect fun index => frame * γ (times index)
-  beta_reduce at collected
-  set start := pair up (frame * γ (times 0)) with start_def
-  set at190 := pair dir190 (frame * γ (times 1)) with at190_def
-  set at250 := pair dir250 (frame * γ (times 2)) with at250_def
-  set at290 := pair dir290 (frame * γ (times 3)) with at290_def
-  set finish := pair up (frame * γ (times 4)) with finish_def
-  set at350 := pair dir350 (frame * γ (times 5)) with at350_def
   have lift := fun {small large : ℝ} (below : small ≤ large) =>
     mul_le_mul_of_nonneg_left below sin10_pos.le
   have height_sin := two_height_mul
-  obtain ⟨at20, within20, escape20⟩ := turned_contacts lipschitz origin escapes chord.unit norm_turn20
+  obtain ⟨at20, within20, escape20⟩ :=
+    turned_contacts lipschitz origin escapes unit norm_turn20
   have scaled20 := lift escape20
   rw [rotation20] at scaled20
-  have bound20 : cos10 ≤ 2 * sin10 * at190 + at290 + (start + finish) / 2 := by
-    have := lift (support1 (at20 0) (within20 0))
+  obtain ⟨at120, within120, escape120⟩ :=
+    turned_contacts lipschitz origin escapes unit norm_turn120
+  have scaled120 := lift escape120
+  rw [rotation120] at scaled120
+  obtain ⟨at220, within220, escape220⟩ :=
+    turned_contacts lipschitz origin escapes unit norm_turn220
+  have scaled220 := lift escape220
+  rw [rotation220] at scaled220
+  refine ⟨?_, ?_, ?_⟩
+  · have := lift (support1 (at20 0) (within20 0))
     have := support3 (at20 1) (within20 1)
     have := support0 (at20 2) (within20 2)
     have := support4 (at20 2) (within20 2)
     linarith
-  obtain ⟨at120, within120, escape120⟩ :=
-    turned_contacts lipschitz origin escapes chord.unit norm_turn120
-  have scaled120 := lift escape120
-  rw [rotation120] at scaled120
-  have bound120 : cos10 ≤ sin10 * (start + finish) + at190 + at350 := by
-    have := lift (support0 (at120 0) (within120 0))
+  · have := lift (support0 (at120 0) (within120 0))
     have := lift (support4 (at120 0) (within120 0))
     have := support1 (at120 1) (within120 1)
     have := support5 (at120 2) (within120 2)
     linarith
-  obtain ⟨at220, within220, escape220⟩ :=
-    turned_contacts lipschitz origin escapes chord.unit norm_turn220
-  have scaled220 := lift escape220
-  rw [rotation220] at scaled220
-  have bound220 : cos10 ≤ 2 * sin10 * at350 + (start + finish) / 2 + at250 := by
-    have := lift (support5 (at220 0) (within220 0))
+  · have := lift (support5 (at220 0) (within220 0))
     have := support0 (at220 1) (within220 1)
     have := support4 (at220 1) (within220 1)
     have := support2 (at220 2) (within220 2)
     linarith
+
+/-- Chord theorem: a plan that escapes and meets the contacts of one of its
+chords in an admissible order has length at least `2`. -/
+theorem chord_bound {γ : ℝ → ℂ} (lipschitz : LipschitzWith 1 γ) (origin : γ 0 = 0)
+    {length : ℝ} (escapes : Escapes γ length) {frame : ℂ} {times : Fin 6 → ℝ}
+    (chord : AdmissibleChord γ frame length times) : 2 ≤ length := by
+  obtain ⟨bound20, bound120, bound220⟩ :=
+    chord_rotations lipschitz origin escapes chord.unit chord.supports
+  have collected := collect fun index => frame * γ (times index)
+  beta_reduce at collected
   have side_weight : 0 ≤ √3 * cos10 := mul_nonneg (Real.sqrt_nonneg 3) cos10_pos.le
   have combined20 := mul_le_mul_of_nonneg_left bound20 side_weight
   have combined120 := mul_le_mul_of_nonneg_left bound120 (by linarith [sin10_pos] : 0 ≤ 2 * sin10)

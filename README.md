@@ -8,7 +8,9 @@ Liens : [[moser-worm]] (problème dual).
 
 ## Cible : triangle isocèle 80-80-20 (base = 1)
 
-- Conjecture de Gibbs : deux segments unité à 60° (deux côtés d'un triangle équilatéral), **L = 2**. Non prouvée.
+- Conjecture de Gibbs : deux segments unité à 60° (deux côtés d'un triangle équilatéral), **L = 2**. Prouvée en Lean
+  (`bellmanConstant_eq_two`, `lean/BellmanForest/Gibbs.lean`), axiomes standard seulement ; pas de relecture par un
+  mathématicien.
 - Objectif : borne inférieure certifiée L_m → 2 (ou chemin < 2).
 
 ## Résultats
@@ -28,9 +30,16 @@ pour git (5 734 fichiers) et pour le build courant.
 Prouvé aussi, axiomes standard seulement : `chord_bound` (`lean/BellmanForest/Chord/`). Un chemin qui sort et
 rencontre les six contacts d'une de ses cordes dans un ordre admissible a une longueur ≥ 2. Pas d'arbre : formule
 à cinq appuis et sommation par parties. Corollaire prouvé : un chemin à deux segments qui sort a une longueur ≥ 2
-(`two_segment_bound`).
+(`two_segment_bound`). Corde à poids libres (`good_chord_bound`) : les poids des trois rotations et le partage de
+la corde libres, 432 bons ordres sur 720 forcent la longueur 2 (400 par certificats rationnels vérifiés par le noyau,
+`scripts/gen_free_weight_certificates.py`, 32 par `chord_bound`).
 
-Ouvert : `gibbs_conjecture : bellmanConstant = 2`.
+Prouvé : `bellmanConstant_eq_two : bellmanConstant = 2` (`lean/BellmanForest/Gibbs.lean`). Argument de rotation de
+`docs/zone-lointaine.md`, mené directement sur les temps d'appui du chemin continu, sans polygone ni position
+générale : une direction a deux temps d'appui encadrant un temps d'appui à ±160° (fermés en l'angle, connexité de ℝ,
+neuf pas de 160° font quatre tours) ; ce sont les deux bouts d'une corde et son appui à 250° ou 290°, donc un bon
+ordre (lemme 1, vérifié par le noyau sur les 720 ordres), et `good_chord_bound` conclut. L'ancien énoncé
+ouvert `gibbs_conjecture` est retiré de `Basic.lean`.
 
 Bornes exactes des grilles de rotations (flottant) : 40° → 1,78332, 30° → 1,88205, 20° → 1,96962 = 2 cos 10°,
 10° → entre 1,97595 (atteint) et 1,97714 (plafond).
@@ -73,8 +82,9 @@ Courbes proches de Gibbs ([docs/theoreme-local.md](docs/theoreme-local.md)) : ce
 de la courbe, ne font intervenir que 5 valeurs d'appui, et une sommation par parties donne longueur ≥ Σ y_i λ_i
 dès que la courbe rencontre ses contacts dans l'ordre S, C, E, donc longueur ≥ 2 si elle sort. Cet ordre est forcé
 à distance de Fréchet ≤ 0,05 d'un chemin de Gibbs : c'est la moitié locale de la conjecture, prouvée à la main,
-contrôlée par descentes. Le théorème de la corde est prouvé en Lean (`chord_bound`), l'ordre forcé ne l'est pas. Seconde lecture faite, aucune erreur trouvée ; pas de relecture par un
-mathématicien. Reste la zone lointaine.
+contrôlée par descentes. Le théorème de la corde (`chord_bound`) et l'ordre forcé (`gibbs_neighbourhood_bound`, rayon ≤ 1/20 pour un
+paramétrage commun donné) sont prouvés en Lean. Seconde lecture faite, aucune erreur trouvée ; pas de relecture par un
+mathématicien. La zone lointaine est traitée par l'argument de rotation (ci-dessus).
 
 ## Méthode
 

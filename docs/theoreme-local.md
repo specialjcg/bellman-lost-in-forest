@@ -260,7 +260,8 @@ de somme nulle. En rangeant les contacts dans l'ordre où γ les rencontre, et a
     Σ y_i λ_i = Σ ⟨p_j, v_j⟩ = − Σ ⟨p_{j+1} − p_j, V_j⟩ ≤ max ‖V_j‖ · Σ |p_{j+1} − p_j| ≤ max ‖V_j‖ · L.
 
 Ordre admissible : S′ et P₁₉₀, puis P₂₅₀ et P₂₉₀, puis E′ et P₃₅₀, libre dans chaque paire ; ou l'ordre inverse.
-Soit 16 ordres, 8 et leurs inverses, de mêmes normes. Condition suffisante, pas nécessaire : 304 des 720 ordres des
+Soit 16 ordres, 8 et leurs inverses, de mêmes normes, comptés avec les étiquettes S′ et E′ fixées (32 si l'on
+compte aussi l'échange S′ ↔ E′ : ce sont les 32 ordres serrés de `good_chord_bound`). Condition suffisante, pas nécessaire : 304 des 720 ordres des
 six contacts ont toutes leurs sommes partielles ≤ 1, et un point d'appui non unique peut être choisi parmi les
 ex æquo. Le théorème se lit donc « s'il existe un choix des points d'appui rencontrés dans un ordre admissible ».
 Sommes partielles dans un ordre admissible :
@@ -370,7 +371,13 @@ arcsin 2ε et en recalculant les pentes, le même argument tient jusqu'à ε ≈
 - Lean, 2026-12-08 : théorème de la corde admissible prouvé (`chord_bound`, `lean/BellmanForest/Chord/`), axiomes
   standard seulement : formule à cinq appuis, sommes partielles des 16 ordres, sommation par parties, sortie à une
   rotation réelle quelconque. Lean, 2026-12-09 : chemins à deux segments (`two_segment_bound`), via une corde au-dessus
-  d'un coin (`corner_chord`). Pas en Lean : l'ordre forcé près de Gibbs, le cas d'égalité.
+  d'un coin (`corner_chord`). Lean, 2026-12-09 : ordre forcé près de Gibbs (`gibbs_neighbourhood_bound`,
+  `lean/BellmanForest/Chord/Neighbourhood.lean`), axiomes standard seulement. Hypothèse : un paramétrage commun
+  monotone et continu du plan et d'une copie tournée et translatée de Gibbs, à écart ≤ 1/20 ; une distance de
+  Fréchet < 0,05 en fournit un, l'infimum non atteint à 0,05 exactement n'est pas couvert. Écarts à la preuve à la
+  main : inclinaison bornée par son sinus 21/200 (≈ 6,03°) ; corde par valeurs intermédiaires sur l'écart des
+  maxima avant et après le coin, au lieu de deux fermés recouvrant un connexe ; un seul paramètre apparié par
+  contact suffit à l'ordre ; zones élargies à [0 ; 1/2], [3/4 ; 5/4], [3/2 ; 2]. Pas en Lean : le cas d'égalité.
 - Pas fait : rayon optimal ; zone lointaine.
 
 ## Test numérique sur des chemins à plusieurs sommets
@@ -413,8 +420,7 @@ cas : rien sous 2 pour les trois rotations de la corde (meilleur rapport 2,00006
    Deux segments : seuls l'identité et le lemme ont été refaits à la main ; les échelles exactes, φ ≥ 0 et la
    seconde preuve ne sont contrôlés que numériquement.
 2. Lean. Fait : le théorème de la corde admissible (`chord_bound`) et les chemins à deux segments
-   (`two_segment_bound`). Reste : l'ordre forcé près de Gibbs, dont l'argument de connexité pour la corde est le
-   morceau le moins mécanique ; le cas d'égalité.
+   (`two_segment_bound`), l'ordre forcé près de Gibbs (`gibbs_neighbourhood_bound`). Reste : le cas d'égalité.
 3. Zone lointaine : courbes à distance de Fréchet > 0,05 de tout chemin de Gibbs. Arbre de preuve restreint à ces
    courbes ; reste à dire comment l'arbre exclut le voisinage. À noter : le théorème de la corde admissible ne
    demande aucune proximité, seulement une corde dont les contacts viennent dans le bon ordre.
