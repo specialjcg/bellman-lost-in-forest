@@ -3,7 +3,9 @@ message: "If you use this work, please cite it as below."
 title: "Bellman's lost-in-a-forest problem: a Lean 4 proof of Gibbs' conjecture for the 80-80-20 triangle"
 type: software
 authors:
-  - alias: specialjcg
+  - family-names: Gouleau
+    given-names: Jean-Charles
+    alias: specialjcg
 repository-code: "https://github.com/specialjcg/bellman-lost-in-forest"
 license: Apache-2.0
 version: 1.0.0
