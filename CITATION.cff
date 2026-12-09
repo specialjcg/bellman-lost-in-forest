@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use this work, please cite it as below."
+title: "Bellman's lost-in-a-forest problem: a Lean 4 proof of Gibbs' conjecture for the 80-80-20 triangle"
+type: software
+authors:
+  - alias: specialjcg
+repository-code: "https://github.com/specialjcg/bellman-lost-in-forest"
+license: Apache-2.0
+version: 1.0.0
+date-released: 2026-12-09
+keywords:
+  - Bellman lost in a forest
+  - escape path
+  - Gibbs conjecture
+  - Lean 4
+  - formal proof
+abstract: >-
+  Formal Lean 4 proof that the shortest path guaranteed to escape the
+  isosceles triangle with unit base and 80-degree base angles has length 2
+  (BellmanForest.bellmanConstant_eq_two), confirming Gibbs' 2016 conjecture.
+  The proof depends only on the standard axioms propext, Classical.choice
+  and Quot.sound.
