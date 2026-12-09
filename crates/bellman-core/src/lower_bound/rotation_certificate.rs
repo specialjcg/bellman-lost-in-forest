@@ -97,6 +97,28 @@ pub fn build(
     forest: &ExactForest,
     limits: RotationLimits,
 ) -> Result<RotationCertificate, CertificateError> {
+    build_with(forest, limits, Branching::Trapping)
+}
+
+/// Proves `limits.target` on `forest` from the Pythagorean rotations nearest
+/// to `atoms` only: any finite family of rotations bounds every escape path.
+///
+/// # Errors
+/// Fails when a conic sub-problem cannot be solved or the atoms do not reach
+/// the target within the budget.
+pub fn build_from_atoms(
+    forest: &ExactForest,
+    atoms: &[f64],
+    limits: RotationLimits,
+) -> Result<RotationCertificate, CertificateError> {
+    build_with(forest, limits, Branching::Atoms(atoms))
+}
+
+fn build_with(
+    forest: &ExactForest,
+    limits: RotationLimits,
+    branching: Branching,
+) -> Result<RotationCertificate, CertificateError> {
     let edges = edge_contacts(forest);
     let constraint_at = |rotation: f64| RotationConstraint {
         rotation,
@@ -107,15 +129,11 @@ pub fn build(
         target: limits.target + TARGET_SAFETY,
         ..limits
     };
-    let (report, tree) = run_search(
-        &forest.triangle(),
-        &constraint_at,
-        search_limits,
-        Branching::Trapping,
-    )?;
+    let (report, tree) = run_search(&forest.triangle(), &constraint_at, search_limits, branching)?;
     if report.outcome != RotationOutcome::Proved {
         return Err(CertificateError::NotProved(report.bound));
     }
+    let (rotations, merged) = merge_equal_rotations(&tree.constraints);
     let nodes = tree
         .nodes
         .into_iter()
@@ -125,24 +143,45 @@ pub fn build(
                 constraint,
                 children,
             } => Ok(CertificateNode::Branch {
-                constraint,
+                constraint: merged[constraint],
                 children,
             }),
             SearchNode::Leaf { multipliers } => Ok(CertificateNode::Leaf {
-                multipliers: rational_multipliers(multipliers),
+                multipliers: rational_multipliers(
+                    multipliers
+                        .into_iter()
+                        .map(|(constraint, multiplier)| (merged[constraint], multiplier))
+                        .collect(),
+                ),
             }),
             SearchNode::Open => Err(CertificateError::Malformed(id)),
         })
         .collect::<Result<_, _>>()?;
     Ok(RotationCertificate {
-        directions: tree
-            .constraints
-            .iter()
-            .map(|constraint| pythagorean_direction(constraint.rotation))
-            .collect(),
+        directions: rotations.into_iter().map(pythagorean_direction).collect(),
         nodes,
         bitonic: limits.bitonic,
     })
+}
+
+/// Distinct rotations in order of first use, and the index of each constraint
+/// among them: atom searches add a fresh constraint at every insertion of an
+/// atom, so the same rotation recurs across branches.
+fn merge_equal_rotations(constraints: &[RotationConstraint]) -> (Vec<f64>, Vec<usize>) {
+    let mut rotations: Vec<f64> = Vec::new();
+    let merged = constraints
+        .iter()
+        .map(|constraint| {
+            rotations
+                .iter()
+                .position(|rotation| rotation.to_bits() == constraint.rotation.to_bits())
+                .unwrap_or_else(|| {
+                    rotations.push(constraint.rotation);
+                    rotations.len() - 1
+                })
+        })
+        .collect();
+    (rotations, merged)
 }
 
 /// Multipliers scaled so the largest is one, rounded, zeros dropped.
@@ -177,12 +216,7 @@ pub fn verify(
     forest: &ExactForest,
     target: &Rational,
 ) -> Result<(), CertificateError> {
-    let edges = edge_contacts(forest);
-    let contacts: Vec<[ExactVector; 3]> = certificate
-        .directions
-        .iter()
-        .map(|direction| rotated_contacts(&edges, direction))
-        .collect();
+    let contacts = certificate_contacts(certificate, forest);
     let leaf_check = LeafCheck {
         contacts: &contacts,
         double_area: forest.height.clone(),
@@ -193,31 +227,75 @@ pub fn verify(
         .try_for_each(|leaf| leaf_check.check(leaf))
 }
 
+fn certificate_contacts(
+    certificate: &RotationCertificate,
+    forest: &ExactForest,
+) -> Vec<[ExactVector; 3]> {
+    let edges = edge_contacts(forest);
+    certificate
+        .directions
+        .iter()
+        .map(|direction| rotated_contacts(&edges, direction))
+        .collect()
+}
+
+/// Contact sequence met on the way to every node, root first, so a generator
+/// does not have to enumerate and filter every insertion again.
+///
+/// # Errors
+/// Names the first malformed node.
+pub fn node_sequences(
+    certificate: &RotationCertificate,
+    forest: &ExactForest,
+) -> Result<Vec<Vec<Contact>>, CertificateError> {
+    let ranks = angular_ranks(&certificate_contacts(certificate, forest));
+    let mut sequences = vec![Vec::new(); certificate.nodes.len()];
+    walk(certificate, &ranks, |id, sequence| {
+        sequences[id] = sequence.to_vec()
+    })?;
+    Ok(sequences)
+}
+
 struct Leaf<'a> {
     id: usize,
     sequence: Vec<Contact>,
     multipliers: &'a [(usize, Rational)],
 }
 
-/// Every leaf with the contact sequence leading to it, after checking that
-/// each branch lists every insertion of a fresh constraint.
+/// Every leaf with the contact sequence leading to it.
 fn leaves<'a>(
     certificate: &'a RotationCertificate,
     ranks: &[[usize; 3]],
 ) -> Result<Vec<Leaf<'a>>, CertificateError> {
     let mut found = Vec::new();
+    walk(certificate, ranks, |id, sequence| {
+        if let CertificateNode::Leaf { multipliers } = &certificate.nodes[id] {
+            found.push(Leaf {
+                id,
+                sequence: sequence.to_vec(),
+                multipliers,
+            });
+        }
+    })?;
+    Ok(found)
+}
+
+/// Visits every node with its contact sequence, after checking that each
+/// branch lists every insertion of a fresh constraint.
+fn walk(
+    certificate: &RotationCertificate,
+    ranks: &[[usize; 3]],
+    mut visit: impl FnMut(usize, &[Contact]),
+) -> Result<(), CertificateError> {
     let mut pending = vec![(0, Vec::new())];
     while let Some((id, sequence)) = pending.pop() {
-        match certificate
+        let node = certificate
             .nodes
             .get(id)
-            .ok_or(CertificateError::Malformed(id))?
-        {
-            CertificateNode::Leaf { multipliers } => found.push(Leaf {
-                id,
-                sequence,
-                multipliers,
-            }),
+            .ok_or(CertificateError::Malformed(id))?;
+        visit(id, &sequence);
+        match node {
+            CertificateNode::Leaf { .. } => {}
             CertificateNode::Branch {
                 constraint,
                 children,
@@ -244,7 +322,7 @@ fn leaves<'a>(
             }
         }
     }
-    Ok(found)
+    Ok(())
 }
 
 /// Rank of every contact direction in exact angular order, equal directions
@@ -364,6 +442,64 @@ mod tests {
         .expect("one is provable")
     }
 
+    fn atom_certificate(atoms: &[f64], target: f64) -> RotationCertificate {
+        build_from_atoms(
+            &ExactForest::below_gibbs(),
+            atoms,
+            RotationLimits {
+                target,
+                node_budget: 100_000,
+                candidates: 1,
+                bitonic: true,
+            },
+        )
+        .expect("target is provable from the atoms")
+    }
+
+    fn ninety_degree_atoms() -> Vec<f64> {
+        (0..4)
+            .map(|index| std::f64::consts::FRAC_PI_2 * f64::from(index))
+            .collect()
+    }
+
+    #[test]
+    fn atom_certificate_verifies() {
+        let certificate = atom_certificate(&ninety_degree_atoms(), 1.0);
+
+        let verdict = verify(&certificate, &ExactForest::below_gibbs(), &rational(1));
+
+        assert!(verdict.is_ok(), "{verdict:?}");
+    }
+
+    #[test]
+    fn atom_certificate_uses_only_the_given_atoms() {
+        let atoms = ninety_degree_atoms();
+
+        let certificate = atom_certificate(&atoms, 1.0);
+
+        let allowed: Vec<ExactVector> = atoms
+            .iter()
+            .map(|atom| pythagorean_direction(*atom))
+            .collect();
+        assert!(
+            certificate
+                .directions
+                .iter()
+                .all(|direction| allowed.contains(direction))
+        );
+    }
+
+    #[test]
+    fn atom_certificate_lists_each_atom_once() {
+        let atoms: Vec<f64> = (0..9)
+            .map(|index| std::f64::consts::TAU * f64::from(index) / 9.0)
+            .collect();
+
+        let certificate = atom_certificate(&atoms, 1.5);
+
+        assert!(certificate.directions.len() <= atoms.len());
+    }
+
     #[test]
     fn edge_contacts_cancel() {
         let edges = edge_contacts(&ExactForest::below_gibbs());
@@ -371,6 +507,33 @@ mod tests {
         let total = edges[0].plus(&edges[1]).plus(&edges[2]);
 
         assert_eq!(total, ExactVector::zero());
+    }
+
+    #[test]
+    fn node_sequences_extend_the_parent_by_the_branch_constraint() {
+        let forest = ExactForest::below_gibbs();
+        let certificate = certificate_of_one();
+
+        let sequences = node_sequences(&certificate, &forest).expect("certificate is well formed");
+
+        assert_eq!(sequences.len(), certificate.nodes.len());
+        assert!(sequences[0].is_empty());
+        for (sequence, node) in sequences.iter().zip(&certificate.nodes) {
+            if let CertificateNode::Branch {
+                constraint,
+                children,
+            } = node
+            {
+                for &child in children {
+                    let added: Vec<&Contact> = sequences[child]
+                        .iter()
+                        .filter(|contact| contact.constraint == *constraint)
+                        .collect();
+                    assert_eq!(added.len(), 3);
+                    assert_eq!(sequences[child].len(), sequence.len() + 3);
+                }
+            }
+        }
     }
 
     #[test]

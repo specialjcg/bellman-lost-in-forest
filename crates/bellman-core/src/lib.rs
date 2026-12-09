@@ -3,6 +3,7 @@
 pub mod counterexample;
 pub mod escape;
 pub mod geometry;
+pub mod local_optimality;
 pub mod lower_bound;
 pub mod path;
 pub mod tight;

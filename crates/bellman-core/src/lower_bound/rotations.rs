@@ -13,6 +13,7 @@
 
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
+use std::f64::consts::TAU;
 
 use clarabel::algebra::CscMatrix;
 use clarabel::solver::{
@@ -24,7 +25,7 @@ use rayon::prelude::*;
 use super::ordered::OrderedError;
 use crate::geometry::{Point, Triangle};
 use crate::path::Polyline;
-use crate::worst_case::{margin_at_rotation, trapping_rotations};
+use crate::worst_case::{WorstCase, margin_at_rotation, trapping_rotations, worst_case};
 
 /// Escape condition at one rotation: `Σ_i contacts[i]·q_i ≥ double_area`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -361,6 +362,23 @@ pub(super) fn root_sequences(constraint: usize) -> Vec<Vec<Contact>> {
         .collect()
 }
 
+/// Edges of the forest swapped by its mirror symmetry, which fixes the base.
+const RIGHT_LEG: usize = 1;
+const LEFT_LEG: usize = 2;
+
+/// Children of the root of a grid search: mirroring a path maps the grid to
+/// itself, keeps the order of contacts and atom 0, and swaps the legs, so
+/// the right leg of the first constraint is met before its left leg.
+pub(super) fn grid_root_sequences(constraint: usize) -> Vec<Vec<Contact>> {
+    insertions(&[], constraint)
+        .into_iter()
+        .filter(|sequence| {
+            let position = |edge: usize| sequence.iter().position(|contact| contact.edge == edge);
+            position(RIGHT_LEG) < position(LEFT_LEG)
+        })
+        .collect()
+}
+
 /// Node of the search tree, indexed by creation order (the root is 0).
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum SearchNode {
@@ -470,6 +488,98 @@ pub fn search_atoms(
     .map(|(report, _)| report)
 }
 
+/// Every multiple of `2π / count`: invariant under rotation by one step, so a
+/// search over it may fix which atom a path meets first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AtomGrid {
+    count: usize,
+}
+
+impl AtomGrid {
+    /// `None` for an empty grid.
+    #[must_use]
+    pub fn new(count: usize) -> Option<Self> {
+        (count > 0).then_some(Self { count })
+    }
+
+    #[must_use]
+    pub fn atoms(&self) -> Vec<f64> {
+        (0..self.count)
+            .map(|index| TAU * index as f64 / self.count as f64)
+            .collect()
+    }
+}
+
+/// [`search_atoms`] over a grid, exploring only contact orders whose first
+/// contact is on atom 0: rotating an escaping path by whole steps keeps it
+/// escaping the grid, and some rotation moves its first contact onto atom 0.
+/// Mirroring then orders the legs of atom 0 (`grid_root_sequences`). This
+/// replaces the reversal symmetry `root_sequences` breaks, which is not
+/// compatible with fixing the first contact.
+///
+/// # Errors
+/// Fails when a conic sub-problem cannot be solved.
+pub fn search_grid(
+    forest: &Triangle,
+    grid: &AtomGrid,
+    limits: RotationLimits,
+) -> Result<RotationReport, OrderedError> {
+    let atoms = grid.atoms();
+    run_search(
+        forest,
+        &|rotation| RotationConstraint::new(forest, rotation),
+        limits,
+        Branching::Grid(&atoms),
+    )
+    .map(|(report, _)| report)
+}
+
+/// One round of [`cut_atoms`]: the atoms searched, the report, and the worst
+/// rotation of the relaxed path when it escapes the atoms only.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CuttingRound {
+    pub atoms: Vec<f64>,
+    pub report: RotationReport,
+    /// `None` when the round proved the target, ran out of budget, or found a
+    /// path escaping every placement.
+    pub worst: Option<WorstCase>,
+}
+
+/// Cutting planes over atoms: while the optimal relaxed path escapes the atoms
+/// but not the forest, its worst rotation becomes a new atom.
+///
+/// # Errors
+/// Fails when a conic sub-problem cannot be solved.
+pub fn cut_atoms(
+    forest: &Triangle,
+    atoms: &[f64],
+    limits: RotationLimits,
+    rounds: usize,
+) -> Result<Vec<CuttingRound>, OrderedError> {
+    let mut history = Vec::with_capacity(rounds);
+    let mut current = atoms.to_vec();
+    for _ in 0..rounds {
+        let report = search_atoms(forest, &current, limits)?;
+        let worst = match &report.outcome {
+            RotationOutcome::Escapes(path) => {
+                Some(worst_case(path, forest)).filter(|case| case.margin < 0.0)
+            }
+            RotationOutcome::Proved | RotationOutcome::Exhausted(_) => None,
+        };
+        let next = worst.map(|case| [current.as_slice(), &[case.rotation]].concat());
+        history.push(CuttingRound {
+            atoms: current,
+            report,
+            worst,
+        });
+        match next {
+            Some(atoms) => current = atoms,
+            None => break,
+        }
+    }
+    Ok(history)
+}
+
 /// Rotations a node may branch on.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Branching<'a> {
@@ -477,14 +587,21 @@ pub(super) enum Branching<'a> {
     Trapping,
     /// Only these, each at most once along a branch; the first is the root.
     Atoms(&'a [f64]),
+    /// Atoms invariant under rotation by `atoms[1] - atoms[0]`, starting at the
+    /// root atom: the first contact may be fixed on it.
+    Grid(&'a [f64]),
 }
 
 impl Branching<'_> {
     fn root(self) -> f64 {
         match self {
             Self::Trapping => 0.0,
-            Self::Atoms(atoms) => atoms.first().copied().unwrap_or_default(),
+            Self::Atoms(atoms) | Self::Grid(atoms) => atoms.first().copied().unwrap_or_default(),
         }
+    }
+
+    fn fixes_first_contact(self) -> bool {
+        matches!(self, Self::Grid(_))
     }
 
     /// Up to `count` rotations trapping `path`, most trapped first.
@@ -495,7 +612,7 @@ impl Branching<'_> {
                 .filter(|case| is_trapped(case.margin))
                 .map(|case| case.rotation)
                 .collect(),
-            Self::Atoms(atoms) => {
+            Self::Atoms(atoms) | Self::Grid(atoms) => {
                 let mut trapped: Vec<(f64, f64)> = atoms
                     .iter()
                     .filter(|atom| !used.contains(atom))
@@ -535,7 +652,16 @@ pub(super) fn run_search(
     let mut nodes = 0;
     let mut closed_minimum = f64::INFINITY;
     let mut root_children = Vec::new();
-    for sequence in root_sequences(0) {
+    let roots = if branching.fixes_first_contact() {
+        grid_root_sequences(0)
+    } else {
+        root_sequences(0)
+    };
+    let pruning = Pruning {
+        bitonic: limits.bitonic,
+        root_first: branching.fixes_first_contact(),
+    };
+    for sequence in roots {
         let solution = solve_sequence(&tree.constraints, &sequence, double_area)?;
         nodes += 1;
         let id = tree.add_open();
@@ -601,7 +727,7 @@ pub(super) fn run_search(
         for rotation in trapping {
             tree.constraints.push(constraint_at(rotation));
             let added = tree.constraints.len() - 1;
-            let children = expand(&tree.constraints, &node, added, double_area, limits.bitonic)?;
+            let children = expand(&tree.constraints, &node, added, double_area, pruning)?;
             nodes += children.len();
             let weakest = children
                 .iter()
@@ -640,16 +766,35 @@ pub(super) fn run_search(
 }
 
 /// Children of `node` with constraint `added` merged in every way.
+/// Contact orders a child may keep.
+#[derive(Debug, Clone, Copy)]
+struct Pruning {
+    /// Only orders a standard path can have ([`is_deque_order`]).
+    bitonic: bool,
+    /// Only orders starting with a contact on the root constraint.
+    root_first: bool,
+}
+
+impl Pruning {
+    fn keeps(self, constraints: &[RotationConstraint], sequence: &[Contact]) -> bool {
+        let root_first = !self.root_first
+            || sequence
+                .first()
+                .is_none_or(|contact| contact.constraint == 0);
+        root_first && (!self.bitonic || is_deque_order(constraints, sequence))
+    }
+}
+
 fn expand(
     constraints: &[RotationConstraint],
     node: &Node,
     added: usize,
     double_area: f64,
-    bitonic: bool,
+    pruning: Pruning,
 ) -> Result<Vec<Node>, OrderedError> {
     insertions(&node.sequence, added)
         .into_par_iter()
-        .filter(|sequence| !bitonic || is_deque_order(constraints, sequence))
+        .filter(|sequence| pruning.keeps(constraints, sequence))
         .map(|sequence| {
             let solution = solve_sequence(constraints, &sequence, double_area)?;
             // A child only adds constraints: the parent multipliers still hold.
@@ -981,5 +1126,95 @@ mod tests {
         .expect("solvable");
 
         assert!(report.bound <= 2.0 + TOLERANCE);
+    }
+
+    fn cutting_limits() -> RotationLimits {
+        RotationLimits {
+            target: 2.0,
+            node_budget: 1_000,
+            candidates: 1,
+            bitonic: true,
+        }
+    }
+
+    #[test]
+    fn each_cutting_round_adds_the_worst_rotation_of_the_previous_relaxed_path() {
+        let rounds = cut_atoms(&forest(), &[0.3], cutting_limits(), 2).expect("solvable");
+
+        let first = &rounds[0];
+        let worst = first
+            .worst
+            .expect("a short relaxed path is trapped somewhere");
+        assert_eq!(
+            rounds[1].atoms,
+            [first.atoms.as_slice(), &[worst.rotation]].concat()
+        );
+    }
+
+    #[test]
+    fn cutting_bounds_never_decrease() {
+        let rounds = cut_atoms(&forest(), &[0.3], cutting_limits(), 4).expect("solvable");
+
+        assert!(
+            rounds
+                .windows(2)
+                .all(|pair| pair[0].report.bound <= pair[1].report.bound + TOLERANCE)
+        );
+    }
+
+    fn grid_limits() -> RotationLimits {
+        RotationLimits {
+            target: 2.0,
+            node_budget: 200_000,
+            candidates: 1,
+            bitonic: true,
+        }
+    }
+
+    #[test]
+    fn grid_search_reaches_the_plain_atom_bound() {
+        let grid = AtomGrid::new(6).expect("non-empty grid");
+
+        let symmetric = search_grid(&forest(), &grid, grid_limits()).expect("solvable");
+        let plain = search_atoms(&forest(), &grid.atoms(), grid_limits()).expect("solvable");
+
+        assert!((symmetric.bound - plain.bound).abs() < TOLERANCE);
+    }
+
+    #[test]
+    fn grid_search_explores_fewer_nodes_than_plain_atom_search() {
+        let grid = AtomGrid::new(6).expect("non-empty grid");
+
+        let symmetric = search_grid(&forest(), &grid, grid_limits()).expect("solvable");
+        let plain = search_atoms(&forest(), &grid.atoms(), grid_limits()).expect("solvable");
+
+        assert!(symmetric.nodes < plain.nodes);
+    }
+
+    #[test]
+    fn empty_grid_is_rejected() {
+        assert!(AtomGrid::new(0).is_none());
+    }
+
+    #[test]
+    fn grid_search_meets_the_right_leg_of_the_root_before_its_left_leg() {
+        let atoms = AtomGrid::new(6).expect("non-empty grid").atoms();
+        let limits = RotationLimits {
+            node_budget: 0,
+            ..grid_limits()
+        };
+
+        let (_, tree) = run_search(
+            &forest(),
+            &|rotation| RotationConstraint::new(&forest(), rotation),
+            limits,
+            Branching::Grid(&atoms),
+        )
+        .expect("solvable");
+
+        let SearchNode::Branch { children, .. } = &tree.nodes[0] else {
+            panic!("the root branches");
+        };
+        assert_eq!(children.len(), 3);
     }
 }

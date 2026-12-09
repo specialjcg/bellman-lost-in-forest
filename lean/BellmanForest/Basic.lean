@@ -591,8 +591,4 @@ theorem escapeLength_two : EscapeLength 2 :=
 theorem bellmanConstant_le_two : bellmanConstant ≤ 2 :=
   csInf_le ⟨0, fun _ hL => hL.1⟩ ⟨by norm_num, escapeLength_two⟩
 
-/-- Gibbs' conjecture. Open. -/
-theorem gibbs_conjecture : bellmanConstant = 2 := by
-  sorry
-
 end BellmanForest
