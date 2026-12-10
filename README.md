@@ -1,5 +1,7 @@
 # Bellman — perdu en forêt (1955)
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25033906.svg)](https://doi.org/10.5281/zenodo.25033906)
+
 Randonneur perdu dans une forêt de forme et dimensions connues, sans connaître position ni orientation :
 trouver le chemin le plus court garantissant la sortie (pire cas).
 
