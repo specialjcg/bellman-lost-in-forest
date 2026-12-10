@@ -344,6 +344,9 @@ donc utiliser la structure des 432 bons ordres, pas seulement l'ordre des rangs.
 
 ## Preuve complète
 
+Version à jour, sur le chemin continu et sans les étapes 1 et 2 ci-dessous : [preuve.md](preuve.md). Le tableau
+garde la version polygonale d'origine.
+
 Énoncé : tout chemin de longueur L (1-lipschitzien, partant de 0) qui sort de la forêt à toutes les rotations, non
 réduit à un point, vérifie L ≥ 2. Avec le chemin de Gibbs, qui sort avec L = 2 (`escapeLength_two`, Lean), la
 constante de Bellman vaut 2.

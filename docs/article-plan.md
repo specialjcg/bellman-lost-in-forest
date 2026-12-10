@@ -13,7 +13,7 @@ Ce fichier prépare l'article, il n'en est pas le texte.
 | Théorème de la corde (32 ordres serrés) | oui, Lean + papier | `Chord/Theorem.lean` `chord_bound` ; papier `docs/theoreme-local.md` § Cinq valeurs d'appui, § Sommation par parties | rédaction propre : trois rotations, cinq appuis, poids explicites |
 | Corde à poids libres (360 ordres, S2) | oui, Lean ; papier partiel | `Chord/FreeWeights.lean` `free_path_le`, `Chord/FreeWeightTable.lean`, `Chord/FreeChord.lean` `good_chord_bound` ; papier `docs/zone-lointaine.md` § Théorème de la corde à poids libres | lemme papier général (poids libres, partage de la corde, disque de rayon R) ; table des certificats en annexe |
 | Lemme 1 (appui lointain entre les bouts ⇒ bon ordre) | oui, Lean | `Chord/Between.lean` `good_of_between`, `exists_good_order` | énoncé papier ; preuve = vérification finie, à présenter comme telle |
-| Lemme 2 (rotation) | oui, Lean ; papier en version polygonale | `Chord/Maximizers.lean` `isClosed_ordered`, `Chord/Rotation.lean` `no_strict_chain`, `far_support_between` ; papier `docs/zone-lointaine.md` § l'argument de rotation | réécrire la preuve papier sur le chemin continu, comme en Lean (voir S4) |
+| Lemme 2 (rotation) | oui, Lean + papier continu | `Chord/Maximizers.lean` `isClosed_ordered`, `Chord/Rotation.lean` `no_strict_chain`, `far_support_between` ; papier `docs/preuve.md` lemme E | relecture humaine |
 | Assemblage | oui, Lean | `Gibbs.lean` `chordContacts_of_tops`, `escape_bound`, `bellmanConstant_eq_two` | une page papier |
 | Ordre forcé près de Gibbs | oui, Lean + papier | `Chord/Matching.lean`, `NearSupport.lean`, `Tilt.lean`, `Neighbourhood.lean` ; `docs/theoreme-local.md` § Près de Gibbs | hors du chemin de la preuve depuis S1 : remarque ou annexe |
 | Deux segments, corde sur un coin | oui, Lean | `Chord/TwoSegments.lean`, `Chord/Corner.lean` | hors du chemin : corollaire ou rien |
@@ -50,7 +50,7 @@ FiveSupports → EscapeReal → PartialSums}`, `Gibbs → Rotation → Maximizer
 
 ## 3. Simplifications
 
-S1, S2 et S3 sont appliquées. S4 à S6 restent des propositions.
+S1 à S4 sont appliquées. S5 et S6 restent des propositions.
 
 Chaque simplification doit garder un build vert, aucun `sorry` et `#print axioms bellmanConstant_eq_two` standard.
 
@@ -59,11 +59,11 @@ Chaque simplification doit garder un build vert, aucun `sorry` et `#print axioms
 | S1 (fait) | `exists_isTop` appelle directement la compacité au lieu de `exists_top` ; `Maximizers.lean` importe `PartialSums` au lieu de `Tilt` | `Matching`, `NearSupport` et `Tilt` (850 lignes) sortent du chemin de `Gibbs.lean`. L'ordre forcé n'est plus une étape de la preuve : il devient une remarque, à présenter ainsi | très faible : un seul nom de `Tilt` est utilisé par la chaîne finale (vérifié par grep). `Tilt` garde une copie ou importe `Maximizers` |
 | S2 (fait) | Restreindre la corde à poids libres aux 360 ordres du lemme 1 (générateur filtré, `--all-orders` pour les 720) | table de 400 à 328 certificats, `GoodOrder` = exactement les 360 ordres ; l'énoncé papier porte sur 360 ordres | faible : filtre dans le générateur, `GoodOrder` redéfini. Les 432 ordres peuvent rester un résultat annexe |
 | S3 (fait) | Quotienter les ordres par leurs symétries : échange des bouts (0 ↔ 4), renversement du temps, miroir (0 ↔ 4, 190 ↔ 350, 250 ↔ 290) | 48 orbites (6 serrées) : 42 certificats au lieu de 328, table de 100 lignes ; `Between` 79 s, `FreeWeightTable` 13 s | fait au niveau des certificats seulement (`Chord/Symmetry.lean`, 181 lignes) : le miroir échange les poids 20° ↔ 220° et réfléchit les vecteurs, sans réflexion de la forêt ni de `Escapes` ; le renversement passe par les sommes partielles opposées |
-| S4 | Preuve papier calquée sur le Lean continu, sans lignes brisées ni position générale | supprime les étapes 1 et 2 du tableau de `zone-lointaine.md` (réduction de Hausdorff, perturbation des normales) | aucun côté Lean ; réécriture du texte |
+| S4 (fait, [preuve.md](preuve.md)) | Preuve papier calquée sur le Lean continu, sans lignes brisées ni position générale | supprime les étapes 1 et 2 du tableau de `zone-lointaine.md` (réduction de Hausdorff, perturbation des normales) | aucun côté Lean ; réécriture du texte |
 | S5 | Corollaires hors chemin (`TwoSegments`, `Corner`, `Neighbourhood`) en remarques | article centré sur 7 étapes | aucun |
 | S6 | Piste ouverte : remplacer les certificats par une famille de poids paramétrée, avec une preuve close par orbite | zéro dépendance au calcul | inconnu ; recherche, pas une simplification sûre |
 
-Reste : S4 et S5, du texte ; S6, de la recherche. Une simplification par commit, chacune avec son build et son `#print axioms`.
+Reste : S5, du texte ; S6, de la recherche. Une simplification par commit, chacune avec son build et son `#print axioms`.
 
 ## 4. Plan de l'article
 
