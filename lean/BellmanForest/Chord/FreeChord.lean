@@ -1,16 +1,18 @@
 import BellmanForest.Chord.FreeWeightTable
+import BellmanForest.Chord.Symmetry
 
 /-!
 # The chord theorem with free weights
 
 A chord of a plan and its four other supports, met in a good order, force
-length `2` on a plan that escapes. Good orders: the `328` of
-`freeWeightTable`, each with rational weights checked by the kernel, and the
-`32` of `tightOrders`, which are `chord_bound`'s up to swapping the chord's
-ends and reversing the plan. These `360` are the orders with the support at
-250° or 290° between the chord's ends, all the rotation argument needs; `72`
-more orders have weights too (`--all-orders` in the generator), the `288`
-others have none.
+length `2` on a plan that escapes. Good orders: the `328` images, under the
+eight symmetries of `Entry.orbit`, of the `42` entries of `freeWeightTable`,
+each with rational weights checked by the kernel, and the `32` of
+`tightOrders`, which are `chord_bound`'s up to swapping the chord's ends and
+reversing the plan. These `360` are the orders with the support at 250° or
+290° between the chord's ends, all the rotation argument needs; `72` more
+orders have weights too (`--all-orders` in the generator), the `288` others
+have none.
 -/
 
 open Real
@@ -29,7 +31,7 @@ structure ChordContacts (γ : ℝ → ℂ) (frame : ℂ) (length : ℝ) (times :
 
 /-- `order position` is the contact met at that position. -/
 def GoodOrder (order : Fin 6 → Fin 6) : Prop :=
-  (∃ entry ∈ freeWeightTable, entry.order = order) ∨ order ∈ tightOrders
+  (∃ entry ∈ freeWeightTable, ∃ image ∈ entry.orbit, image.order = order) ∨ order ∈ tightOrders
 
 variable {γ : ℝ → ℂ} {frame : ℂ} {length : ℝ} {times : Fin 6 → ℝ}
 
@@ -54,9 +56,10 @@ theorem good_chord_bound (lipschitz : LipschitzWith 1 γ) (origin : γ 0 = 0)
     (escapes : Escapes γ length) (contacts : ChordContacts γ frame length times)
     {order : Fin 6 → Fin 6} (good : GoodOrder order) (ordered : Monotone (times ∘ order)) :
     2 ≤ length := by
-  rcases good with ⟨entry, member, rfl⟩ | member
-  · exact entry.bound (List.all_eq_true.mp freeWeightTable_checked entry member) lipschitz origin
-      escapes contacts.unit contacts.within contacts.supports ordered
+  rcases good with ⟨entry, member, image, imageMember, rfl⟩ | member
+  · have valid := entry.valid_of_check (List.all_eq_true.mp freeWeightTable_checked entry member)
+    exact (valid.orbit imageMember).bound lipschitz origin escapes contacts.unit contacts.within
+      contacts.supports ordered
   have swapped := contacts.swapEnds
   simp only [tightOrders, List.mem_cons, List.not_mem_nil, or_false] at member
   repeat' rcases member with rfl | member

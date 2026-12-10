@@ -9,7 +9,8 @@ An `Entry` gives an order of the six contacts and rational weights. With
 partial sum of the weighted vectors, in that order, lies in a rational box;
 `Entry.check` asks each box to fit in the disc of radius
 `cosineLow · total / 2`. It computes on rationals only, so the kernel can run
-it (`decide`). `Entry.bound` turns a passed check into the length bound.
+it (`decide`). `Entry.valid_of_check` turns a passed check into `Entry.Valid`, and
+`Entry.Valid.bound` into the length bound.
 -/
 
 open Real
@@ -286,30 +287,45 @@ theorem certificate (passed : entry.check = true) (bijective : Function.Bijectiv
   exact (Equiv.sum_comp (Equiv.ofBijective entry.order bijective) entry.weights.vectors).trans
     entry.weights.balanced
 
-/-- A passed check: a plan that escapes and meets the six contacts of a chord
-in the entry's order has length at least `2`. -/
-theorem bound (passed : entry.check = true) {γ : ℝ → ℂ} (lipschitz : LipschitzWith 1 γ)
-    (origin : γ 0 = 0) {length : ℝ} (escapes : Escapes γ length) {frame : ℂ}
-    {times : Fin 6 → ℝ} (unit : ‖frame‖ = 1) (within : ∀ index, times index ∈ Set.Icc 0 length)
-    (supports : ∀ index, ∀ other ∈ Set.Icc 0 length,
-      pair (directions index) (frame * γ other) ≤
-        pair (directions index) (frame * γ (times index)))
-    (ordered : Monotone (times ∘ entry.order)) : 2 ≤ length := by
+/-- What a passed check guarantees, on the real weights: kept by the
+symmetries of `Chord/Symmetry.lean`, which need no check of their own. -/
+structure Valid (entry : Entry) : Prop where
+  leftNonneg : 0 ≤ entry.left
+  baseNonneg : 0 ≤ entry.base
+  rightNonneg : 0 ≤ entry.right
+  positive : 0 < entry.total
+  bijective : Function.Bijective entry.order
+  certificate : FreeCertificate (entry.weights.vectors ∘ entry.order) entry.radius
+
+theorem valid_of_check (passed : entry.check = true) : entry.Valid := by
   have conditions := passed
   simp only [check, Bool.and_eq_true, decide_eq_true_eq] at conditions
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨leftNonneg, baseNonneg⟩, rightNonneg⟩, positive⟩, onto⟩, _⟩, _⟩, _⟩, _⟩,
     _⟩ := conditions
   have bijective := entry.bijective_of_onto onto
-  have totalPositive : (0 : ℝ) < entry.total := by exact_mod_cast positive
+  exact ⟨leftNonneg, baseNonneg, rightNonneg, positive, bijective,
+    entry.certificate passed bijective⟩
+
+/-- A valid entry: a plan that escapes and meets the six contacts of a chord
+in the entry's order has length at least `2`. -/
+theorem Valid.bound {entry : Entry} (valid : entry.Valid) {γ : ℝ → ℂ}
+    (lipschitz : LipschitzWith 1 γ) (origin : γ 0 = 0) {length : ℝ} (escapes : Escapes γ length)
+    {frame : ℂ} {times : Fin 6 → ℝ} (unit : ‖frame‖ = 1)
+    (within : ∀ index, times index ∈ Set.Icc 0 length)
+    (supports : ∀ index, ∀ other ∈ Set.Icc 0 length,
+      pair (directions index) (frame * γ other) ≤
+        pair (directions index) (frame * γ (times index)))
+    (ordered : Monotone (times ∘ entry.order)) : 2 ≤ length := by
+  have totalPositive : (0 : ℝ) < entry.total := by exact_mod_cast valid.positive
   have radiusPositive : 0 < entry.radius := by
     unfold radius
     have := cos10_pos
     positivity
   have lower := free_lower lipschitz origin escapes unit within supports entry.weights
-    (by simpa [weights] using leftNonneg) (by simpa [weights] using baseNonneg)
-    (by simpa [weights] using rightNonneg)
+    (by simpa [weights] using valid.leftNonneg) (by simpa [weights] using valid.baseNonneg)
+    (by simpa [weights] using valid.rightNonneg)
   have upper := free_path_le (turned_lipschitz lipschitz unit) radiusPositive within
-    (Equiv.ofBijective entry.order bijective) (entry.certificate passed bijective) ordered
+    (Equiv.ofBijective entry.order valid.bijective) valid.certificate ordered
   have totalEq : entry.weights.total = entry.total := by
     simp [FreeWeights.total, weights, total]
   rw [totalEq] at lower

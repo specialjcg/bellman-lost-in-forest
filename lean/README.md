@@ -55,11 +55,15 @@
     - `SineBracket.lean` : sin 10° racine de 8s³ − 6s + 1, encadré à 10⁻⁶ sans π ;
       cos 10° par c² = 1 − s².
     - `IntervalCheck.lean` : intervalles rationnels, vérificateur `Entry.check`
-      et sa correction (`Entry.bound`).
+      et sa correction (`Entry.valid_of_check`, `Entry.Valid.bound`).
     - `FreeWeightTable.lean` : **généré** par
-      `scripts/gen_free_weight_certificates.py --lean`, 328 ordres à poids
-      rationnels, vérifiés par le noyau (`decide +kernel`, 45 s), et les 32
-      ordres serrés.
+      `scripts/gen_free_weight_certificates.py --lean`, 42 certificats à poids
+      rationnels, un par orbite, vérifiés par le noyau (`decide +kernel`, 13 s),
+      et les 32 ordres serrés.
+    - `Symmetry.lean` : échange des bouts (partage `1 − split`), miroir (poids
+      20° ↔ 220°, vecteurs réfléchis), renversement (sommes partielles opposées) ;
+      un certificat valide le reste après chacune (`Entry.orbit`, 8 images), sans
+      nouveau calcul. Les 42 certificats couvrent ainsi 328 ordres.
     - `FreeChord.lean` : l'assemblage ; les 32 ordres serrés passent par
       `chord_bound`, bouts de corde échangés au besoin.
 - Arbres sur grille :

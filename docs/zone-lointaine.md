@@ -226,7 +226,8 @@ l'ordre des six contacts, l'ordre est bon. Ce sont 360 ordres sur 720, tous parm
 ceux de `chord_bound`, ses 16 ordres admissibles et leurs échanges S′ ↔ E′), les 328 autres M* ≤ 0,9518. Contrôle
 mécanique : les 360 ordres sont tous dans la liste `GoodOrder` de `lean/BellmanForest/Chord/FreeChord.lean`
 (`tightOrders` + `freeWeightTable`, contacts numérotés comme `directions`, S′ et E′ = 0 et 4), dont les 32 de
-`tightOrders`. Le Lean ne garde que ces 360 ordres (328 certificats + 32 serrés) ; la liste complète des 432 bons
+`tightOrders`. Le Lean ne garde que ces 360 ordres (328 par 42 certificats et leurs images par les huit symétries de
+`Chord/Symmetry.lean`, + 32 serrés) ; la liste complète des 432 bons
 ordres (`gen_free_weight_certificates.py --all-orders`) coïncide avec ceux de `far_zone_free_weights.py`, pour les
 deux étiquetages S′/E′. Lecture : la place de S′, E′, P₂₅₀, P₂₉₀ décide presque tout. Selon l'ordre induit sur ces quatre-là,
 il y a 12 motifs toujours bons (30 complétions sur 30) : les deux intervalles de temps {S′, E′} et {P₂₅₀, P₂₉₀} se
