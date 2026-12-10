@@ -33,8 +33,9 @@ Prouvé aussi, axiomes standard seulement : `chord_bound` (`lean/BellmanForest/C
 rencontre les six contacts d'une de ses cordes dans un ordre admissible a une longueur ≥ 2. Pas d'arbre : formule
 à cinq appuis et sommation par parties. Corollaire prouvé : un chemin à deux segments qui sort a une longueur ≥ 2
 (`two_segment_bound`). Corde à poids libres (`good_chord_bound`) : les poids des trois rotations et le partage de
-la corde libres, 432 bons ordres sur 720 forcent la longueur 2 (400 par certificats rationnels vérifiés par le noyau,
-`scripts/gen_free_weight_certificates.py`, 32 par `chord_bound`).
+la corde libres, les 360 ordres où l'appui à 250° ou 290° tombe entre les bouts de la corde forcent la longueur 2
+(328 par certificats rationnels vérifiés par le noyau, `scripts/gen_free_weight_certificates.py`, 32 par
+`chord_bound`). 72 autres ordres ont aussi des poids (432 bons sur 720, option `--all-orders`), inutiles à la preuve.
 
 Prouvé : `bellmanConstant_eq_two : bellmanConstant = 2` (`lean/BellmanForest/Gibbs.lean`). Argument de rotation de
 `docs/zone-lointaine.md`, mené directement sur les temps d'appui du chemin continu, sans polygone ni position

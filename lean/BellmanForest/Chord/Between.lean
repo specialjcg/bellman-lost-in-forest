@@ -6,7 +6,7 @@ import BellmanForest.Chord.FreeChord
 Lemma 1 of the rotation argument (`docs/zone-lointaine.md`): if the support at
 250° or at 290° comes strictly between the two chord ends in the order of the
 six contacts, the order is good (`good_of_between`, checked by the kernel on
-the 720 orders: 360 of them, all among the 432 good ones).
+the 720 orders: 360 of them, exactly the good ones).
 
 Times only give a weak order. Sorting the contacts by time, ties broken by a
 priority that puts the far support between the ends, gives an order of the

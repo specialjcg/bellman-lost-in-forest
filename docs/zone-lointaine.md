@@ -1,7 +1,7 @@
 # Zone lointaine : chemins sans corde admissible
 
-2026-12-09 · relu · théorème de la corde à poids libres : prouvé en Lean (`good_chord_bound`, 432 bons ordres,
-poids rationnels) ; « toute enveloppe a une bonne corde » : démontré pour tout nombre de coins (argument de rotation,
+2026-12-09 · relu · théorème de la corde à poids libres : prouvé en Lean (`good_chord_bound`, 360 ordres
+du lemme 1, poids rationnels) ; « toute enveloppe a une bonne corde » : démontré pour tout nombre de coins (argument de rotation,
 à la main, relu par un arbitre indépendant), vérifié exactement jusqu'à 7 coins ; Lean : tout est prouvé (`bellmanConstant_eq_two`,
 `lean/BellmanForest/Gibbs.lean`), axiomes standard seulement ; pas de relecture humaine
 
@@ -226,8 +226,9 @@ l'ordre des six contacts, l'ordre est bon. Ce sont 360 ordres sur 720, tous parm
 ceux de `chord_bound`, ses 16 ordres admissibles et leurs échanges S′ ↔ E′), les 328 autres M* ≤ 0,9518. Contrôle
 mécanique : les 360 ordres sont tous dans la liste `GoodOrder` de `lean/BellmanForest/Chord/FreeChord.lean`
 (`tightOrders` + `freeWeightTable`, contacts numérotés comme `directions`, S′ et E′ = 0 et 4), dont les 32 de
-`tightOrders` ; et cette liste de 432 coïncide avec les bons ordres de `far_zone_free_weights.py`, pour les deux
-étiquetages S′/E′. Lecture : la place de S′, E′, P₂₅₀, P₂₉₀ décide presque tout. Selon l'ordre induit sur ces quatre-là,
+`tightOrders`. Le Lean ne garde que ces 360 ordres (328 certificats + 32 serrés) ; la liste complète des 432 bons
+ordres (`gen_free_weight_certificates.py --all-orders`) coïncide avec ceux de `far_zone_free_weights.py`, pour les
+deux étiquetages S′/E′. Lecture : la place de S′, E′, P₂₅₀, P₂₉₀ décide presque tout. Selon l'ordre induit sur ces quatre-là,
 il y a 12 motifs toujours bons (30 complétions sur 30) : les deux intervalles de temps {S′, E′} et {P₂₅₀, P₂₉₀} se
 croisent, ou le premier contient le second. 4 motifs sont bons à 18 sur 30 : le second contient strictement le
 premier. 8 motifs ne sont jamais bons : les deux intervalles sont séparés.
@@ -351,7 +352,7 @@ constante de Bellman vaut 2.
 | 1. Courbes → lignes brisées | ligne brisée inscrite, sommets en position générale, longueur ≤ L + 1/n ; échelles lipschitziennes en la distance de Hausdorff des enveloppes, d'où L ≥ 2 (1 − εₙ) λ* − 1/n → L ≥ 2 λ* (§ Réduction) | à la main |
 | 2. Ligne brisée → enveloppe et ordre de visite | les six contacts d'une arête de l'enveloppe sont des coins, visités une fois chacun ; ils ne dépendent que des normales ; perturbation des normales pour les cas limites, chaque contact perturbé restant un choix ex æquo valide de l'original | à la main |
 | 3. Lemme 2, rotation | toute enveloppe, tout ordre de visite : une arête a P₂₅₀ ou P₂₉₀ visité strictement entre ses extrémités, ou un cône ≥ 160° dont l'arête entrante a P₂₅₀ = une extrémité | à la main, relu ; contrôlé sur tous les types jusqu'à 6 coins et 240 000 couples tirés jusqu'à 40 coins |
-| 4. Lemme 1, ordres | P₂₅₀ ou P₂₉₀ entre S′ et E′ ⇒ ordre parmi les 432 bons | contrôle mécanique : 360 ordres, tous dans `GoodOrder` |
+| 4. Lemme 1, ordres | P₂₅₀ ou P₂₉₀ entre S′ et E′ ⇒ ordre parmi les 432 bons | Lean (`good_of_between`) : 360 ordres, exactement `GoodOrder` |
 | 5. Borne | bonne corde + sortie ⇒ L ≥ 2 (`good_chord_bound`, poids rationnels vérifiés par le noyau, axiomes standard) | Lean |
 | 6. Conclusion | inf des longueurs ≥ 2, et ≤ 2 par Gibbs (`bellmanConstant_le_two`) | Lean pour ≤ 2 ; ≥ 2 par les étapes 1 à 5 |
 

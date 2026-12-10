@@ -4,11 +4,13 @@ import BellmanForest.Chord.FreeWeightTable
 # The chord theorem with free weights
 
 A chord of a plan and its four other supports, met in a good order, force
-length `2` on a plan that escapes. Good orders: the `400` of
+length `2` on a plan that escapes. Good orders: the `328` of
 `freeWeightTable`, each with rational weights checked by the kernel, and the
 `32` of `tightOrders`, which are `chord_bound`'s up to swapping the chord's
-ends and reversing the plan. With the `288` other orders of the six contacts,
-no weights bring every partial sum within the disc.
+ends and reversing the plan. These `360` are the orders with the support at
+250° or 290° between the chord's ends, all the rotation argument needs; `72`
+more orders have weights too (`--all-orders` in the generator), the `288`
+others have none.
 -/
 
 open Real

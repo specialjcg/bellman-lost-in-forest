@@ -46,7 +46,8 @@
   - `Neighbourhood.lean` : **prouvé**, `gibbs_neighbourhood_bound`, un plan à
     rayon ≤ 1/20 d'une copie de Gibbs qui sort a une longueur ≥ 2.
   - Corde à poids libres, **prouvé** : `good_chord_bound`, un plan qui sort et
-    rencontre les six contacts d'une corde dans un des 432 bons ordres a une
+    rencontre les six contacts d'une corde dans un des 360 bons ordres (appui à
+    250° ou 290° entre les bouts, ceux du lemme 1) a une
     longueur ≥ 2. `Theorem.lean` expose les trois rotations (`chord_rotations`).
     - `FreeWeights.lean` : poids libres des trois rotations et partage de la
       corde ; somme nulle, minoration par la sortie, sommation par parties à
@@ -56,7 +57,7 @@
     - `IntervalCheck.lean` : intervalles rationnels, vérificateur `Entry.check`
       et sa correction (`Entry.bound`).
     - `FreeWeightTable.lean` : **généré** par
-      `scripts/gen_free_weight_certificates.py --lean`, 400 ordres à poids
+      `scripts/gen_free_weight_certificates.py --lean`, 328 ordres à poids
       rationnels, vérifiés par le noyau (`decide +kernel`, 45 s), et les 32
       ordres serrés.
     - `FreeChord.lean` : l'assemblage ; les 32 ordres serrés passent par
@@ -109,7 +110,8 @@ plus grossières) ont été retirés et restent dans l'historique git :
   - `Chord/Between.lean` : lemme 1, un appui à 250° ou 290° entre les deux bouts de corde
     donne un bon ordre (`decide +kernel` sur les 720 ordres) ; tri des temps avec
     départage (`exists_good_order`).
-  - `Chord/Maximizers.lean` : temps d'appui d'un chemin continu par direction (`IsTop`),
+  - `Chord/Maximizers.lean` : n'importe que `PartialSums`, la moitié locale (`Matching`, `NearSupport`, `Tilt`)
+    reste hors du chemin de `Gibbs.lean` ; temps d'appui d'un chemin continu par direction (`IsTop`),
     ensembles d'angles ordonnés fermés (projection le long d'un compact).
   - `Chord/Rotation.lean` : lemme 2 (`far_support_between`), connexité de ℝ et chaîne de
     neuf pas de 160°.

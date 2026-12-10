@@ -1,4 +1,4 @@
-import BellmanForest.Chord.Tilt
+import BellmanForest.Chord.PartialSums
 
 /-!
 # Support times of a plan, direction by direction
@@ -40,7 +40,8 @@ theorem exists_isTop (continuous : Continuous γ) (nonneg : 0 ≤ length) (angle
     simp only [pair]
     exact (continuous_const.mul (Complex.continuous_re.comp continuous)).add
       (continuous_const.mul (Complex.continuous_im.comp continuous))
-  obtain ⟨best, within, top⟩ := exists_top along nonneg
+  obtain ⟨best, within, top⟩ :=
+    isCompact_Icc.exists_isMaxOn (nonempty_Icc.mpr nonneg) along.continuousOn
   exact ⟨best, within, top⟩
 
 theorem heading_add_turns (angle : ℝ) (turns : ℤ) :
